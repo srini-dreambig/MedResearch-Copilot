@@ -3,30 +3,30 @@
 ## 5-Layer Architecture Implementation
 
 ```
-┌─────────────────────────┐
-│   Research Sources      │  Layer 1: PubMed, PMC, bioRxiv, medRxiv, ClinicalTrials.gov
-└────────────┬────────────┘
-             ▼
-┌─────────────────────────┐
-│  Ingestion Pipeline     │  Layer 2: Batch processing, metadata extraction
-└────────────┬────────────┘
-             ▼
-┌─────────────────────────┐
-│ Document Processing     │  Layer 3: NLP entity extraction (drugs, diseases, genes, biomarkers)
-└────────────┬────────────┘
-             ▼
-┌──────────┬──────────────┐
-│ Vector DB│Knowledge Graph│  Layer 4: ChromaDB + MongoDB graph storage
-└────┬─────┴──────┬───────┘
-     └─────┬──────┘
-           ▼
-┌─────────────────────────┐
-│ AI Reasoning Layer      │  Layer 5: Multi-model LLM (GPT-5.2, Claude, Gemini) + Agents
-└────────────┬────────────┘
-             ▼
-┌─────────────────────────┐
-│ Research Copilot UI     │  React dashboard with D3.js graphs, Recharts analytics
-└─────────────────────────┘
++---------------------------+
+|   Research Sources        |  Layer 1: PubMed, PMC, bioRxiv, medRxiv, ClinicalTrials.gov
++-----------+---------------+
+            |
++-----------v---------------+
+|  Ingestion Pipeline       |  Layer 2: Background batch processing, metadata extraction
++-----------+---------------+
+            |
++-----------v---------------+
+| Document Processing       |  Layer 3: NLP entity extraction (drugs, diseases, genes, biomarkers)
++-----------+---------------+
+            |
++----------+-+--------------+
+| Vector DB| Knowledge Graph|  Layer 4: ChromaDB + MongoDB graph storage
++----+-----+------+---------+
+     +------+-----+
+            |
++-----------v---------------+
+| AI Reasoning Layer        |  Layer 5: Multi-model LLM (GPT-5.2, Claude, Gemini) + Agents
++-----------+---------------+
+            |
++-----------v---------------+
+| Research Copilot UI       |  React dashboard with D3.js graphs, Recharts analytics
++---------------------------+
 ```
 
 ## Current Data Stats (2026-03-07)
@@ -40,14 +40,15 @@
 ### Layer 1: Research Sources
 - [x] PubMed E-utilities API (esearch, efetch)
 - [x] PubMed Central (PMC) API
-- [x] bioRxiv API
-- [x] medRxiv API
+- [x] bioRxiv via Europe PMC API (PUBLISHER:bioRxiv filter)
+- [x] medRxiv via Europe PMC API (PUBLISHER:medRxiv filter)
 - [x] ClinicalTrials.gov API v2
 
 ### Layer 2: Ingestion Pipeline
-- [x] Batch ingestion endpoint `/api/pipeline/ingest-all`
-- [x] Query-based ingestion `/api/papers/ingest`
-- [x] Metadata extraction (title, authors, abstract, DOI, keywords)
+- [x] Background ingestion via FastAPI BackgroundTasks
+- [x] Pipeline status tracking endpoint `/api/pipeline/status`
+- [x] Query-based ingestion `/api/papers/ingest` (all 5 sources)
+- [x] Memory-safe batched processing with gc.collect()
 - [x] Duplicate detection
 
 ### Layer 3: Document Processing
@@ -71,17 +72,36 @@
 - [x] Collapsible sidebar navigation
 - [x] Dark/light theme support
 
+### Research Alerts
+- [x] Create/Read/Update/Delete alerts
+- [x] Toggle enable/disable alerts
+- [x] Run alerts manually (ingests matching papers)
+- [x] Unread matches tracking
+- [x] Alert match notifications
+
 ## API Endpoints
-- POST `/api/pipeline/ingest-all` - Master 5-layer ingestion
-- POST `/api/papers/ingest` - Single source ingestion
+- POST `/api/pipeline/ingest-all` - Background 5-layer ingestion
+- GET `/api/pipeline/status` - Pipeline progress tracking
+- POST `/api/papers/ingest` - Single source ingestion (all 5 sources)
 - POST `/api/papers/embed` - Batch ChromaDB embedding
 - POST `/api/search/semantic` - Vector similarity search
 - POST `/api/graph/query` - Knowledge graph exploration
 - GET `/api/trends/overview` - Research analytics
 - POST `/api/chat/message` - AI reasoning with citations
 - POST `/api/chat/stream` - Streaming AI responses
+- POST `/api/alerts/create` - Create research alert
+- GET `/api/alerts` - List user alerts
+- POST `/api/alerts/{id}/run` - Run alert manually
+- POST `/api/alerts/{id}/toggle` - Toggle alert
+- DELETE `/api/alerts/{id}` - Delete alert
 
-## Next Steps
-1. Add PDF full-text parsing (GROBID)
-2. Implement research alerts/notifications
-3. Add collaborative features
+## Next Steps (P1)
+1. Add GROBID PDF full-text parsing
+2. Implement multi-agent AI reasoning (LangGraph)
+3. Add evidence scoring and contradictory papers
+4. Paper Workspace (save, collect, annotate)
+
+## Known Issues
+- bioRxiv API direct access unreachable from container; using Europe PMC as reliable alternative
+- AI Reasoning is single LLM call, not multi-agent system yet
+- Document Processing uses abstracts only (no full-text PDF parsing yet)
