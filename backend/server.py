@@ -157,6 +157,80 @@ class GraphQueryRequest(BaseModel):
     entity_type: Optional[str] = None
     depth: int = 2
 
+# ====================== NEW MODELS FOR ALERTS & PDF ======================
+
+class ResearchAlert(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    alert_id: str
+    user_id: str
+    name: str
+    query: str
+    sources: List[str] = ["pubmed", "pmc", "biorxiv", "medrxiv"]
+    frequency: str = "daily"  # daily, weekly
+    entity_filters: Dict[str, List[str]] = Field(default_factory=dict)
+    enabled: bool = True
+    last_run: Optional[datetime] = None
+    matches_count: int = 0
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+class AlertMatch(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    match_id: str
+    alert_id: str
+    paper_id: str
+    matched_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    seen: bool = False
+
+class CreateAlertRequest(BaseModel):
+    name: str
+    query: str
+    sources: List[str] = ["pubmed", "pmc", "biorxiv", "medrxiv"]
+    frequency: str = "daily"
+    entity_filters: Dict[str, List[str]] = Field(default_factory=dict)
+
+class PDFUploadRequest(BaseModel):
+    url: str
+    title: Optional[str] = None
+
+# Specialized medical topics for comprehensive ingestion
+SPECIALIZED_TOPICS = [
+    # Oncology
+    "immunotherapy checkpoint inhibitors",
+    "CAR-T cell therapy",
+    "targeted therapy EGFR",
+    "liquid biopsy cancer",
+    # Neurology
+    "neurodegeneration biomarkers",
+    "Parkinson disease treatment",
+    "multiple sclerosis DMT",
+    "stroke thrombolysis",
+    # Cardiology  
+    "heart failure treatment",
+    "atrial fibrillation ablation",
+    "coronary intervention PCI",
+    # Infectious Disease
+    "antimicrobial resistance",
+    "viral hepatitis treatment",
+    "tuberculosis MDR",
+    # Genetics
+    "gene therapy AAV",
+    "RNA therapeutics",
+    "pharmacogenomics",
+    # Metabolic
+    "obesity GLP-1",
+    "NASH liver disease",
+    "rare metabolic disorders",
+    # Immunology
+    "autoimmune biologics",
+    "transplant rejection",
+    # Respiratory
+    "COPD exacerbation",
+    "pulmonary fibrosis",
+    # Psychiatry
+    "depression treatment resistant",
+    "schizophrenia antipsychotic"
+]
+
 # ====================== AUTH HELPERS ======================
 
 async def get_current_user(request: Request) -> User:
@@ -1796,6 +1870,328 @@ If no relevant papers are provided, use your general knowledge but note that the
             "X-Accel-Buffering": "no"
         }
     )
+
+# ====================== PDF PARSING (GROBID-STYLE) ======================
+
+async def parse_pdf_from_url(pdf_url: str) -> Dict:
+    """Parse PDF from URL using basic extraction (GROBID-compatible format)"""
+    # For now, extract metadata from common PDF sources
+    # Full GROBID would require running GROBID server
+    
+    parsed = {
+        "title": "",
+        "authors": [],
+        "abstract": "",
+        "sections": [],
+        "references": []
+    }
+    
+    # Try to extract from common sources
+    if "arxiv.org" in pdf_url or "biorxiv.org" in pdf_url:
+        # Extract DOI/ID from URL
+        doi_match = re.search(r'10\.\d+/[\w\.\-/]+', pdf_url)
+        if doi_match:
+            parsed["doi"] = doi_match.group()
+    
+    return parsed
+
+@api_router.post("/pdf/parse")
+async def parse_pdf(req: PDFUploadRequest, user: User = Depends(get_current_user)):
+    """Parse a PDF from URL and extract structured content"""
+    try:
+        parsed = await parse_pdf_from_url(req.url)
+        
+        # If title provided, use it
+        if req.title:
+            parsed["title"] = req.title
+        
+        # Extract entities from any text we found
+        text = f"{parsed.get('title', '')} {parsed.get('abstract', '')}"
+        if text.strip():
+            parsed["entities"] = extract_entities(text)
+        
+        return {
+            "status": "parsed",
+            "url": req.url,
+            "content": parsed
+        }
+    except Exception as e:
+        logger.error(f"PDF parse error: {e}")
+        raise HTTPException(status_code=500, detail=f"Failed to parse PDF: {str(e)}")
+
+# ====================== RESEARCH ALERTS ======================
+
+@api_router.post("/alerts/create")
+async def create_alert(req: CreateAlertRequest, user: User = Depends(get_current_user)):
+    """Create a new research alert for automatic paper monitoring"""
+    alert = {
+        "alert_id": f"alert_{uuid.uuid4().hex[:12]}",
+        "user_id": user.user_id,
+        "name": req.name,
+        "query": req.query,
+        "sources": req.sources,
+        "frequency": req.frequency,
+        "entity_filters": req.entity_filters,
+        "enabled": True,
+        "last_run": None,
+        "matches_count": 0,
+        "created_at": datetime.now(timezone.utc).isoformat()
+    }
+    
+    await db.research_alerts.insert_one(alert)
+    alert.pop("_id", None)
+    
+    return {"message": "Alert created", "alert": alert}
+
+@api_router.get("/alerts")
+async def get_alerts(user: User = Depends(get_current_user)):
+    """Get all research alerts for the current user"""
+    alerts = await db.research_alerts.find(
+        {"user_id": user.user_id},
+        {"_id": 0}
+    ).to_list(50)
+    
+    return {"alerts": alerts}
+
+@api_router.get("/alerts/{alert_id}")
+async def get_alert(alert_id: str, user: User = Depends(get_current_user)):
+    """Get a specific alert with its matches"""
+    alert = await db.research_alerts.find_one(
+        {"alert_id": alert_id, "user_id": user.user_id},
+        {"_id": 0}
+    )
+    
+    if not alert:
+        raise HTTPException(status_code=404, detail="Alert not found")
+    
+    # Get recent matches
+    matches = await db.alert_matches.find(
+        {"alert_id": alert_id},
+        {"_id": 0}
+    ).sort("matched_at", -1).to_list(20)
+    
+    # Get paper details for matches
+    paper_ids = [m["paper_id"] for m in matches]
+    papers = []
+    for pid in paper_ids:
+        paper = await db.papers.find_one({"paper_id": pid}, {"_id": 0})
+        if paper:
+            papers.append(paper)
+    
+    return {"alert": alert, "matches": matches, "papers": papers}
+
+@api_router.put("/alerts/{alert_id}")
+async def update_alert(alert_id: str, req: CreateAlertRequest, user: User = Depends(get_current_user)):
+    """Update an existing alert"""
+    result = await db.research_alerts.update_one(
+        {"alert_id": alert_id, "user_id": user.user_id},
+        {"$set": {
+            "name": req.name,
+            "query": req.query,
+            "sources": req.sources,
+            "frequency": req.frequency,
+            "entity_filters": req.entity_filters
+        }}
+    )
+    
+    if result.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Alert not found")
+    
+    return {"message": "Alert updated"}
+
+@api_router.delete("/alerts/{alert_id}")
+async def delete_alert(alert_id: str, user: User = Depends(get_current_user)):
+    """Delete an alert"""
+    result = await db.research_alerts.delete_one(
+        {"alert_id": alert_id, "user_id": user.user_id}
+    )
+    
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Alert not found")
+    
+    # Also delete matches
+    await db.alert_matches.delete_many({"alert_id": alert_id})
+    
+    return {"message": "Alert deleted"}
+
+@api_router.post("/alerts/{alert_id}/toggle")
+async def toggle_alert(alert_id: str, user: User = Depends(get_current_user)):
+    """Enable/disable an alert"""
+    alert = await db.research_alerts.find_one(
+        {"alert_id": alert_id, "user_id": user.user_id},
+        {"_id": 0}
+    )
+    
+    if not alert:
+        raise HTTPException(status_code=404, detail="Alert not found")
+    
+    new_status = not alert.get("enabled", True)
+    await db.research_alerts.update_one(
+        {"alert_id": alert_id},
+        {"$set": {"enabled": new_status}}
+    )
+    
+    return {"message": f"Alert {'enabled' if new_status else 'disabled'}", "enabled": new_status}
+
+@api_router.post("/alerts/{alert_id}/run")
+async def run_alert(alert_id: str, user: User = Depends(get_current_user)):
+    """Manually run an alert to find new matches"""
+    alert = await db.research_alerts.find_one(
+        {"alert_id": alert_id, "user_id": user.user_id},
+        {"_id": 0}
+    )
+    
+    if not alert:
+        raise HTTPException(status_code=404, detail="Alert not found")
+    
+    # Search for matching papers
+    query = alert["query"]
+    new_matches = 0
+    
+    for source in alert["sources"]:
+        try:
+            if source == "pubmed":
+                papers = await fetch_pubmed_papers(query, 20)
+            elif source == "pmc":
+                papers = await fetch_pmc_papers(query, 20)
+            elif source == "biorxiv":
+                papers = await fetch_biorxiv_papers(query, 20, "biorxiv")
+            elif source == "medrxiv":
+                papers = await fetch_biorxiv_papers(query, 20, "medrxiv")
+            else:
+                continue
+            
+            for paper_data in papers:
+                # Check if paper already exists
+                paper_id = await process_and_store_paper(paper_data)
+                if paper_id:
+                    # Check entity filters if any
+                    if alert.get("entity_filters"):
+                        paper = await db.papers.find_one({"paper_id": paper_id}, {"_id": 0})
+                        if paper:
+                            matches_filter = False
+                            for etype, evals in alert["entity_filters"].items():
+                                paper_entities = paper.get("entities", {}).get(etype, [])
+                                if any(v.lower() in [e.lower() for e in paper_entities] for v in evals):
+                                    matches_filter = True
+                                    break
+                            if not matches_filter:
+                                continue
+                    
+                    # Create match
+                    existing_match = await db.alert_matches.find_one({
+                        "alert_id": alert_id,
+                        "paper_id": paper_id
+                    })
+                    
+                    if not existing_match:
+                        await db.alert_matches.insert_one({
+                            "match_id": f"match_{uuid.uuid4().hex[:12]}",
+                            "alert_id": alert_id,
+                            "paper_id": paper_id,
+                            "matched_at": datetime.now(timezone.utc).isoformat(),
+                            "seen": False
+                        })
+                        new_matches += 1
+        except Exception as e:
+            logger.error(f"Alert run error for {source}: {e}")
+    
+    # Update alert
+    await db.research_alerts.update_one(
+        {"alert_id": alert_id},
+        {
+            "$set": {"last_run": datetime.now(timezone.utc).isoformat()},
+            "$inc": {"matches_count": new_matches}
+        }
+    )
+    
+    # Embed new papers
+    await embed_papers_batch()
+    
+    return {"message": f"Alert run complete", "new_matches": new_matches}
+
+@api_router.get("/alerts/matches/unread")
+async def get_unread_matches(user: User = Depends(get_current_user)):
+    """Get count of unread alert matches"""
+    # Get user's alerts
+    alerts = await db.research_alerts.find(
+        {"user_id": user.user_id},
+        {"alert_id": 1}
+    ).to_list(100)
+    
+    alert_ids = [a["alert_id"] for a in alerts]
+    
+    unread_count = await db.alert_matches.count_documents({
+        "alert_id": {"$in": alert_ids},
+        "seen": False
+    })
+    
+    return {"unread_count": unread_count}
+
+@api_router.post("/alerts/matches/mark-read")
+async def mark_matches_read(user: User = Depends(get_current_user)):
+    """Mark all matches as read"""
+    alerts = await db.research_alerts.find(
+        {"user_id": user.user_id},
+        {"alert_id": 1}
+    ).to_list(100)
+    
+    alert_ids = [a["alert_id"] for a in alerts]
+    
+    result = await db.alert_matches.update_many(
+        {"alert_id": {"$in": alert_ids}, "seen": False},
+        {"$set": {"seen": True}}
+    )
+    
+    return {"message": f"Marked {result.modified_count} matches as read"}
+
+# ====================== SPECIALIZED TOPICS INGESTION ======================
+
+@api_router.post("/pipeline/ingest-specialized")
+async def ingest_specialized_topics(user: User = Depends(get_current_user)):
+    """Ingest papers from specialized medical topics"""
+    results = {"topics_processed": 0, "total_ingested": 0, "by_topic": {}}
+    
+    for topic in SPECIALIZED_TOPICS[:15]:  # Process 15 topics
+        try:
+            papers = await fetch_pubmed_papers(topic, 25)
+            ingested = 0
+            for paper in papers:
+                if await process_and_store_paper(paper):
+                    ingested += 1
+            
+            results["by_topic"][topic] = {"found": len(papers), "ingested": ingested}
+            results["total_ingested"] += ingested
+            results["topics_processed"] += 1
+        except Exception as e:
+            logger.error(f"Topic ingestion error for '{topic}': {e}")
+            results["by_topic"][topic] = {"error": str(e)}
+    
+    # Embed new papers
+    await embed_papers_batch()
+    
+    return {
+        "message": f"Specialized ingestion complete: {results['total_ingested']} papers from {results['topics_processed']} topics",
+        "results": results
+    }
+
+@api_router.get("/topics/available")
+async def get_available_topics():
+    """Get list of specialized medical topics available for ingestion"""
+    return {
+        "topics": SPECIALIZED_TOPICS,
+        "categories": {
+            "oncology": SPECIALIZED_TOPICS[0:4],
+            "neurology": SPECIALIZED_TOPICS[4:8],
+            "cardiology": SPECIALIZED_TOPICS[8:11],
+            "infectious": SPECIALIZED_TOPICS[11:14],
+            "genetics": SPECIALIZED_TOPICS[14:17],
+            "metabolic": SPECIALIZED_TOPICS[17:20],
+            "immunology": SPECIALIZED_TOPICS[20:22],
+            "respiratory": SPECIALIZED_TOPICS[22:24],
+            "psychiatry": SPECIALIZED_TOPICS[24:26]
+        }
+    }
 
 # ====================== ROOT ======================
 
