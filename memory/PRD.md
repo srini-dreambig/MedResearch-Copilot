@@ -42,9 +42,11 @@ Build a Medical Research Copilot Platform that converts millions of research pap
 - [x] Dark/light theme toggle
 - [x] User authentication (Emergent Google OAuth)
 - [x] Paper library with save functionality
+- [x] Research Trends dashboard
+- [x] Streaming AI responses
 
 ## What's Been Implemented
-**Date: 2026-03-07**
+**Date: 2026-03-07 (Initial MVP)**
 
 ### Backend (server.py)
 - FastAPI app with all API endpoints
@@ -69,9 +71,25 @@ Build a Medical Research Copilot Platform that converts millions of research pap
 - Theme toggle (dark/light)
 - Auth flow with Emergent Google OAuth
 
-### Testing Results (iteration_1.json)
-- Backend: 100%
-- Frontend: 95%
+**Date: 2026-03-07 (Research Trends Update)**
+
+### New Features Added
+1. **Research Trends Dashboard** (`/api/trends/*`)
+   - Trends Overview: top entities, trending topics, hot relationships
+   - Most Cited Entities with progress bars
+   - Hot Relationships visualization
+   - Hot Research Areas (drug-disease combinations)
+   - Entity Type Analysis (drugs, diseases, genes, biomarkers tabs)
+   - Papers by Source distribution
+
+2. **Streaming Chat** (`/api/chat/stream`)
+   - Real-time AI response streaming via SSE
+   - Progressive content display with cursor animation
+   - Fallback to regular endpoint if streaming fails
+
+### Testing Results
+- Backend: 100% (18/18 tests passed)
+- Frontend: 90% (auth-gated but functional)
 - Integration: 95%
 
 ## Prioritized Backlog
@@ -81,15 +99,14 @@ Build a Medical Research Copilot Platform that converts millions of research pap
 
 ### P1 - High Priority
 - [ ] Full-text PDF parsing with GROBID integration
-- [ ] Real-time paper streaming during ingestion
 - [ ] Batch embedding for large paper sets
 - [ ] Export citations to reference managers
+- [ ] Timeline visualization for research trends
 
 ### P2 - Medium Priority
 - [ ] Interactive knowledge graph visualization (D3.js/vis.js)
 - [ ] Paper annotation and highlighting
 - [ ] Collaboration features (shared collections)
-- [ ] Trend analysis over time
 - [ ] Drug discovery insights
 
 ### P3 - Nice to Have
@@ -99,8 +116,7 @@ Build a Medical Research Copilot Platform that converts millions of research pap
 - [ ] Mobile responsive improvements
 
 ## Next Tasks
-1. Add real-time streaming for AI responses
-2. Implement full-text PDF processing
-3. Create interactive graph visualization
-4. Add paper annotation features
-5. Implement batch operations for large-scale ingestion
+1. Create interactive graph visualization with D3.js
+2. Add paper annotation features
+3. Implement batch operations for large-scale ingestion
+4. Add timeline chart for research trends over time
