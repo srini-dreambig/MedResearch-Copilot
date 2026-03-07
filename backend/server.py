@@ -1057,6 +1057,431 @@ async def remove_saved_paper(saved_id: str, user: User = Depends(get_current_use
         raise HTTPException(status_code=404, detail="Saved paper not found")
     return {"message": "Paper removed"}
 
+# ====================== RESEARCH TRENDS ======================
+
+@api_router.get("/trends/overview")
+async def get_trends_overview(user: User = Depends(get_current_user)):
+    """Get research trends overview - hot topics, emerging entities, trending areas"""
+    
+    # Get top entities by paper count
+    top_entities_pipeline = [
+        {"$match": {"paper_ids": {"$exists": True, "$ne": []}}},
+        {"$project": {
+            "_id": 0,
+            "name": 1,
+            "entity_type": 1,
+            "paper_count": {"$size": "$paper_ids"}
+        }},
+        {"$sort": {"paper_count": -1}},
+        {"$limit": 20}
+    ]
+    top_entities = await db.entities.aggregate(top_entities_pipeline).to_list(20)
+    
+    # Get top entities by type
+    entities_by_type = {}
+    for entity_type in ["drugs", "diseases", "genes", "biomarkers"]:
+        type_pipeline = [
+            {"$match": {"entity_type": entity_type, "paper_ids": {"$exists": True, "$ne": []}}},
+            {"$project": {
+                "_id": 0,
+                "name": 1,
+                "entity_type": 1,
+                "paper_count": {"$size": "$paper_ids"}
+            }},
+            {"$sort": {"paper_count": -1}},
+            {"$limit": 10}
+        ]
+        entities_by_type[entity_type] = await db.entities.aggregate(type_pipeline).to_list(10)
+    
+    # Get hot relationships (most evidence)
+    hot_relationships_pipeline = [
+        {"$sort": {"evidence_count": -1}},
+        {"$limit": 15},
+        {"$project": {"_id": 0}}
+    ]
+    hot_relationships = await db.relationships.aggregate(hot_relationships_pipeline).to_list(15)
+    
+    # Get papers by source distribution
+    source_pipeline = [
+        {"$group": {"_id": "$source", "count": {"$sum": 1}}},
+        {"$sort": {"count": -1}}
+    ]
+    papers_by_source = await db.papers.aggregate(source_pipeline).to_list(10)
+    
+    # Get recent papers (last 30 days of ingestion)
+    thirty_days_ago = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat()
+    recent_papers = await db.papers.find(
+        {"created_at": {"$gte": thirty_days_ago}},
+        {"_id": 0, "paper_id": 1, "title": 1, "source": 1, "publication_date": 1, "entities": 1}
+    ).sort("created_at", -1).to_list(20)
+    
+    # Calculate trending topics (entities appearing in recent papers)
+    recent_entity_counts = {}
+    for paper in recent_papers:
+        for entity_type, entities in paper.get("entities", {}).items():
+            for entity in entities:
+                key = f"{entity_type}:{entity}"
+                recent_entity_counts[key] = recent_entity_counts.get(key, 0) + 1
+    
+    trending_topics = sorted(
+        [{"name": k.split(":")[1], "type": k.split(":")[0], "count": v} 
+         for k, v in recent_entity_counts.items()],
+        key=lambda x: x["count"],
+        reverse=True
+    )[:15]
+    
+    # Get publication year distribution
+    year_pipeline = [
+        {"$match": {"publication_date": {"$exists": True, "$ne": None, "$ne": ""}}},
+        {"$group": {"_id": "$publication_date", "count": {"$sum": 1}}},
+        {"$sort": {"_id": -1}},
+        {"$limit": 10}
+    ]
+    papers_by_year = await db.papers.aggregate(year_pipeline).to_list(10)
+    
+    return {
+        "top_entities": top_entities,
+        "entities_by_type": entities_by_type,
+        "hot_relationships": hot_relationships,
+        "papers_by_source": {item["_id"]: item["count"] for item in papers_by_source},
+        "recent_papers": recent_papers,
+        "trending_topics": trending_topics,
+        "papers_by_year": [{**p, "_id": None} for p in papers_by_year]  # Clean _id
+    }
+
+@api_router.get("/trends/entity/{entity_type}")
+async def get_entity_trends(entity_type: str, user: User = Depends(get_current_user)):
+    """Get detailed trends for a specific entity type"""
+    
+    # Validate entity type
+    valid_types = ["drugs", "diseases", "genes", "biomarkers", "outcomes"]
+    if entity_type not in valid_types:
+        raise HTTPException(status_code=400, detail=f"Invalid entity type. Must be one of: {valid_types}")
+    
+    # Get all entities of this type with paper counts
+    pipeline = [
+        {"$match": {"entity_type": entity_type, "paper_ids": {"$exists": True, "$ne": []}}},
+        {"$project": {
+            "_id": 0,
+            "name": 1,
+            "entity_type": 1,
+            "paper_count": {"$size": "$paper_ids"},
+            "paper_ids": 1
+        }},
+        {"$sort": {"paper_count": -1}},
+        {"$limit": 50}
+    ]
+    entities = await db.entities.aggregate(pipeline).to_list(50)
+    
+    # Get relationships for top entities
+    top_entity_names = [e["name"] for e in entities[:10]]
+    relationships = await db.relationships.find(
+        {"$or": [
+            {"source_name": {"$in": top_entity_names}},
+            {"target_name": {"$in": top_entity_names}}
+        ]},
+        {"_id": 0}
+    ).to_list(100)
+    
+    # Calculate co-occurrence matrix for top entities
+    co_occurrence = {}
+    for rel in relationships:
+        src = rel["source_name"]
+        tgt = rel["target_name"]
+        key = f"{src}|{tgt}" if src < tgt else f"{tgt}|{src}"
+        co_occurrence[key] = co_occurrence.get(key, 0) + rel.get("evidence_count", 1)
+    
+    top_co_occurrences = sorted(
+        [{"pair": k.split("|"), "count": v} for k, v in co_occurrence.items()],
+        key=lambda x: x["count"],
+        reverse=True
+    )[:20]
+    
+    return {
+        "entity_type": entity_type,
+        "entities": entities,
+        "relationships": relationships,
+        "co_occurrences": top_co_occurrences,
+        "total_count": len(entities)
+    }
+
+@api_router.get("/trends/emerging")
+async def get_emerging_research(user: User = Depends(get_current_user)):
+    """Get emerging research areas based on recent paper ingestion"""
+    
+    # Get papers from the last 7 days of ingestion
+    seven_days_ago = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
+    recent_papers = await db.papers.find(
+        {"created_at": {"$gte": seven_days_ago}},
+        {"_id": 0}
+    ).to_list(100)
+    
+    if not recent_papers:
+        # Fall back to all papers if no recent ones
+        recent_papers = await db.papers.find({}, {"_id": 0}).limit(50).to_list(50)
+    
+    # Analyze entity frequency in recent papers
+    entity_freq = {"drugs": {}, "diseases": {}, "genes": {}, "biomarkers": {}}
+    relationship_freq = {}
+    
+    for paper in recent_papers:
+        for entity_type, entities in paper.get("entities", {}).items():
+            if entity_type in entity_freq:
+                for entity in entities:
+                    entity_freq[entity_type][entity] = entity_freq[entity_type].get(entity, 0) + 1
+        
+        for rel in paper.get("relationships", []):
+            rel_key = f"{rel.get('source', '')}|{rel.get('relationship', '')}|{rel.get('target', '')}"
+            relationship_freq[rel_key] = relationship_freq.get(rel_key, 0) + 1
+    
+    # Sort and format emerging entities
+    emerging = {}
+    for entity_type, freq in entity_freq.items():
+        sorted_entities = sorted(freq.items(), key=lambda x: x[1], reverse=True)[:10]
+        emerging[entity_type] = [{"name": name, "count": count} for name, count in sorted_entities]
+    
+    # Get emerging relationships
+    sorted_rels = sorted(relationship_freq.items(), key=lambda x: x[1], reverse=True)[:10]
+    emerging_relationships = []
+    for rel_key, count in sorted_rels:
+        parts = rel_key.split("|")
+        if len(parts) == 3:
+            emerging_relationships.append({
+                "source": parts[0],
+                "relationship": parts[1],
+                "target": parts[2],
+                "count": count
+            })
+    
+    # Identify hot research areas (combinations of diseases + drugs)
+    hot_areas = []
+    for disease, d_count in list(entity_freq.get("diseases", {}).items())[:5]:
+        for drug, dr_count in list(entity_freq.get("drugs", {}).items())[:5]:
+            score = d_count + dr_count
+            hot_areas.append({
+                "disease": disease,
+                "drug": drug,
+                "combined_score": score
+            })
+    
+    hot_areas = sorted(hot_areas, key=lambda x: x["combined_score"], reverse=True)[:10]
+    
+    return {
+        "emerging_entities": emerging,
+        "emerging_relationships": emerging_relationships,
+        "hot_research_areas": hot_areas,
+        "papers_analyzed": len(recent_papers),
+        "time_period": "last 7 days"
+    }
+
+@api_router.get("/trends/timeline")
+async def get_research_timeline(
+    entity_name: Optional[str] = None,
+    user: User = Depends(get_current_user)
+):
+    """Get research activity timeline"""
+    
+    # If entity specified, filter papers containing that entity
+    if entity_name:
+        entity = await db.entities.find_one({"name": entity_name.lower()}, {"_id": 0})
+        if entity and entity.get("paper_ids"):
+            papers = await db.papers.find(
+                {"paper_id": {"$in": entity["paper_ids"]}},
+                {"_id": 0, "paper_id": 1, "title": 1, "publication_date": 1, "source": 1, "created_at": 1}
+            ).to_list(100)
+        else:
+            papers = []
+    else:
+        papers = await db.papers.find(
+            {},
+            {"_id": 0, "paper_id": 1, "title": 1, "publication_date": 1, "source": 1, "created_at": 1}
+        ).to_list(500)
+    
+    # Group by publication year
+    by_year = {}
+    for paper in papers:
+        year = paper.get("publication_date", "Unknown")
+        if year and len(str(year)) >= 4:
+            year = str(year)[:4]
+        else:
+            year = "Unknown"
+        
+        if year not in by_year:
+            by_year[year] = {"count": 0, "sources": {}}
+        by_year[year]["count"] += 1
+        source = paper.get("source", "unknown")
+        by_year[year]["sources"][source] = by_year[year]["sources"].get(source, 0) + 1
+    
+    # Sort by year
+    timeline = [
+        {"year": year, "count": data["count"], "sources": data["sources"]}
+        for year, data in sorted(by_year.items(), key=lambda x: x[0], reverse=True)
+        if year != "Unknown"
+    ]
+    
+    return {
+        "timeline": timeline,
+        "total_papers": len(papers),
+        "entity_filter": entity_name
+    }
+
+# ====================== STREAMING CHAT ======================
+
+@api_router.post("/chat/stream")
+async def chat_stream(req: ChatRequest, request: Request):
+    """Stream AI responses for real-time chat experience"""
+    
+    # Authenticate
+    session_token = request.cookies.get("session_token")
+    if not session_token:
+        auth_header = request.headers.get("Authorization")
+        if auth_header and auth_header.startswith("Bearer "):
+            session_token = auth_header.split(" ")[1]
+    
+    if not session_token:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    
+    session_doc = await db.user_sessions.find_one({"session_token": session_token}, {"_id": 0})
+    if not session_doc:
+        raise HTTPException(status_code=401, detail="Invalid session")
+    
+    user_doc = await db.users.find_one({"user_id": session_doc["user_id"]}, {"_id": 0})
+    if not user_doc:
+        raise HTTPException(status_code=401, detail="User not found")
+    
+    # Search for relevant papers
+    collection = get_paper_collection()
+    try:
+        search_results = collection.query(
+            query_texts=[req.message],
+            n_results=5
+        )
+    except Exception:
+        search_results = {"ids": [[]], "documents": [[]]}
+    
+    # Get paper details for context
+    context_papers = []
+    citations = []
+    if search_results.get("ids") and search_results["ids"][0]:
+        for paper_id in search_results["ids"][0]:
+            paper = await db.papers.find_one({"paper_id": paper_id}, {"_id": 0})
+            if paper:
+                context_papers.append(paper)
+                citations.append({
+                    "paper_id": paper["paper_id"],
+                    "title": paper["title"],
+                    "authors": paper.get("authors", [])[:3],
+                    "source": paper["source"],
+                    "url": paper.get("url", "")
+                })
+    
+    # Build context
+    context = ""
+    if context_papers:
+        context = "Relevant research papers:\n\n"
+        for i, paper in enumerate(context_papers, 1):
+            context += f"[{i}] {paper['title']}\n"
+            context += f"Authors: {', '.join(paper.get('authors', [])[:3])}\n"
+            context += f"Abstract: {paper.get('abstract', '')[:500]}...\n\n"
+    
+    system_message = """You are a Medical Research Copilot, an AI assistant specialized in biomedical research.
+You help researchers understand scientific literature, find relevant papers, and synthesize knowledge from multiple sources.
+
+When answering questions:
+1. Base your answers on the provided research context when available
+2. Cite specific papers using [1], [2], etc. format
+3. Be precise and scientific in your language
+4. Acknowledge uncertainty when evidence is limited
+5. Suggest related topics or papers for further exploration
+
+If no relevant papers are provided, use your general knowledge but note that the answer is not based on the indexed research corpus."""
+
+    if context:
+        system_message += f"\n\n{context}"
+    
+    api_key = os.environ.get("EMERGENT_LLM_KEY")
+    if not api_key:
+        raise HTTPException(status_code=500, detail="LLM API key not configured")
+    
+    async def generate():
+        # Send citations first
+        yield f"data: {json.dumps({'type': 'citations', 'data': citations})}\n\n"
+        
+        try:
+            chat = LlmChat(
+                api_key=api_key,
+                session_id=f"stream_{req.session_id}",
+                system_message=system_message
+            )
+            
+            # Map model names
+            provider = req.provider
+            model = req.model
+            
+            if provider == "anthropic":
+                if model == "claude-sonnet-4.5":
+                    model = "claude-sonnet-4-5-20250929"
+                elif model == "claude-haiku-4.5":
+                    model = "claude-haiku-4-5-20251001"
+            elif provider == "gemini":
+                if model == "gemini-3-flash":
+                    model = "gemini-3-flash-preview"
+                elif model == "gemini-3-pro":
+                    model = "gemini-3-pro-preview"
+            
+            chat.with_model(provider, model)
+            
+            user_message = UserMessage(text=req.message)
+            response = await chat.send_message(user_message)
+            
+            # Stream the response in chunks
+            chunk_size = 50
+            for i in range(0, len(response), chunk_size):
+                chunk = response[i:i + chunk_size]
+                yield f"data: {json.dumps({'type': 'content', 'data': chunk})}\n\n"
+                await asyncio.sleep(0.02)
+            
+            # Save messages to database
+            user_msg_doc = {
+                "message_id": f"msg_{uuid.uuid4().hex[:12]}",
+                "session_id": req.session_id,
+                "user_id": user_doc["user_id"],
+                "role": "user",
+                "content": req.message,
+                "citations": [],
+                "model_used": None,
+                "created_at": datetime.now(timezone.utc).isoformat()
+            }
+            await db.chat_messages.insert_one(user_msg_doc)
+            
+            assistant_msg_doc = {
+                "message_id": f"msg_{uuid.uuid4().hex[:12]}",
+                "session_id": req.session_id,
+                "user_id": user_doc["user_id"],
+                "role": "assistant",
+                "content": response,
+                "citations": citations,
+                "model_used": f"{provider}/{model}",
+                "created_at": datetime.now(timezone.utc).isoformat()
+            }
+            await db.chat_messages.insert_one(assistant_msg_doc)
+            
+            yield f"data: {json.dumps({'type': 'done', 'model_used': f'{provider}/{model}'})}\n\n"
+            
+        except Exception as e:
+            logger.error(f"Stream error: {e}")
+            yield f"data: {json.dumps({'type': 'error', 'data': str(e)})}\n\n"
+    
+    return StreamingResponse(
+        generate(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no"
+        }
+    )
+
 # ====================== ROOT ======================
 
 @api_router.get("/")

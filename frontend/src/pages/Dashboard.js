@@ -14,13 +14,13 @@ import {
 } from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Badge } from '@/components/ui/badge';
+import { Progress } from '@/components/ui/progress';
 import {
   Microscope,
   MessageSquare,
   Search,
   BookOpen,
   GitBranch,
-  Settings,
   LogOut,
   Send,
   Plus,
@@ -29,13 +29,17 @@ import {
   ChevronRight,
   ExternalLink,
   Bookmark,
-  BookmarkCheck,
   Loader2,
   Database,
   FileText,
   Trash2,
   Download,
-  RefreshCw
+  TrendingUp,
+  BarChart3,
+  Flame,
+  Activity,
+  ArrowUpRight,
+  Clock
 } from 'lucide-react';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
@@ -52,6 +56,7 @@ const Dashboard = () => {
   const [chatSessions, setChatSessions] = useState([]);
   const [currentSessionId, setCurrentSessionId] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [streamingContent, setStreamingContent] = useState('');
   const [selectedModel, setSelectedModel] = useState(user?.preferred_model || 'gpt-5.2');
   const [selectedProvider, setSelectedProvider] = useState(user?.preferred_provider || 'openai');
   
@@ -77,6 +82,13 @@ const Dashboard = () => {
   const [ingestLoading, setIngestLoading] = useState(false);
   const [ingestResult, setIngestResult] = useState(null);
   
+  // Trends state
+  const [trendsOverview, setTrendsOverview] = useState(null);
+  const [emergingResearch, setEmergingResearch] = useState(null);
+  const [trendsLoading, setTrendsLoading] = useState(false);
+  const [selectedTrendType, setSelectedTrendType] = useState('drugs');
+  const [entityTrends, setEntityTrends] = useState(null);
+  
   const messagesEndRef = useRef(null);
 
   const models = {
@@ -101,7 +113,7 @@ const Dashboard = () => {
 
   useEffect(() => {
     scrollToBottom();
-  }, [messages]);
+  }, [messages, streamingContent]);
 
   useEffect(() => {
     if (user) {
@@ -140,6 +152,33 @@ const Dashboard = () => {
     }
   }, []);
 
+  // Load trends overview
+  const loadTrendsOverview = useCallback(async () => {
+    setTrendsLoading(true);
+    try {
+      const [overviewRes, emergingRes] = await Promise.all([
+        axios.get(`${API}/trends/overview`, { withCredentials: true }),
+        axios.get(`${API}/trends/emerging`, { withCredentials: true })
+      ]);
+      setTrendsOverview(overviewRes.data);
+      setEmergingResearch(emergingRes.data);
+    } catch (error) {
+      console.error('Load trends error:', error);
+    } finally {
+      setTrendsLoading(false);
+    }
+  }, []);
+
+  // Load entity trends
+  const loadEntityTrends = useCallback(async (entityType) => {
+    try {
+      const response = await axios.get(`${API}/trends/entity/${entityType}`, { withCredentials: true });
+      setEntityTrends(response.data);
+    } catch (error) {
+      console.error('Load entity trends error:', error);
+    }
+  }, []);
+
   useEffect(() => {
     loadChatSessions();
     loadSavedPapers();
@@ -164,7 +203,7 @@ const Dashboard = () => {
     }
   };
 
-  // Send chat message
+  // Send chat message with streaming
   const sendMessage = async () => {
     if (!chatInput.trim() || loading) return;
 
@@ -177,35 +216,102 @@ const Dashboard = () => {
       created_at: new Date().toISOString()
     };
     setMessages(prev => [...prev, userMessage]);
+    const messageText = chatInput;
     setChatInput('');
     setLoading(true);
+    setStreamingContent('');
+
+    let citations = [];
+    let fullContent = '';
 
     try {
-      const response = await axios.post(`${API}/chat/message`, {
-        message: chatInput,
-        session_id: sessionId,
-        model: selectedModel,
-        provider: selectedProvider
-      }, { withCredentials: true });
+      const response = await fetch(`${API}/chat/stream`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          message: messageText,
+          session_id: sessionId,
+          model: selectedModel,
+          provider: selectedProvider
+        })
+      });
 
-      const assistantMessage = {
-        role: 'assistant',
-        content: response.data.response,
-        citations: response.data.citations,
-        model_used: response.data.model_used,
-        created_at: new Date().toISOString()
-      };
-      setMessages(prev => [...prev, assistantMessage]);
-      loadChatSessions();
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        const chunk = decoder.decode(value);
+        const lines = chunk.split('\n');
+
+        for (const line of lines) {
+          if (line.startsWith('data: ')) {
+            try {
+              const data = JSON.parse(line.slice(6));
+              
+              if (data.type === 'citations') {
+                citations = data.data;
+              } else if (data.type === 'content') {
+                fullContent += data.data;
+                setStreamingContent(prev => prev + data.data);
+              } else if (data.type === 'done') {
+                const assistantMessage = {
+                  role: 'assistant',
+                  content: fullContent,
+                  citations: citations,
+                  model_used: data.model_used,
+                  created_at: new Date().toISOString()
+                };
+                setMessages(prev => [...prev, assistantMessage]);
+                setStreamingContent('');
+                loadChatSessions();
+              } else if (data.type === 'error') {
+                setMessages(prev => [...prev, {
+                  role: 'assistant',
+                  content: `Error: ${data.data}`,
+                  created_at: new Date().toISOString()
+                }]);
+                setStreamingContent('');
+              }
+            } catch (e) {
+              // Ignore parsing errors
+            }
+          }
+        }
+      }
     } catch (error) {
       console.error('Chat error:', error);
-      setMessages(prev => [...prev, {
-        role: 'assistant',
-        content: 'Sorry, an error occurred. Please try again.',
-        created_at: new Date().toISOString()
-      }]);
+      // Fallback to non-streaming
+      try {
+        const response = await axios.post(`${API}/chat/message`, {
+          message: messageText,
+          session_id: sessionId,
+          model: selectedModel,
+          provider: selectedProvider
+        }, { withCredentials: true });
+
+        const assistantMessage = {
+          role: 'assistant',
+          content: response.data.response,
+          citations: response.data.citations,
+          model_used: response.data.model_used,
+          created_at: new Date().toISOString()
+        };
+        setMessages(prev => [...prev, assistantMessage]);
+        loadChatSessions();
+      } catch (fallbackError) {
+        setMessages(prev => [...prev, {
+          role: 'assistant',
+          content: 'Sorry, an error occurred. Please try again.',
+          created_at: new Date().toISOString()
+        }]);
+      }
     } finally {
       setLoading(false);
+      setStreamingContent('');
     }
   };
 
@@ -277,10 +383,10 @@ const Dashboard = () => {
         max_results: 50
       }, { withCredentials: true });
       setIngestResult(response.data);
-      // Embed papers after ingestion
       await axios.post(`${API}/papers/embed`, {}, { withCredentials: true });
       loadPapers();
       loadGraphStats();
+      loadTrendsOverview();
     } catch (error) {
       console.error('Ingest error:', error);
       setIngestResult({ error: 'Failed to ingest papers' });
@@ -313,6 +419,18 @@ const Dashboard = () => {
     }
   };
 
+  // Entity type colors
+  const getEntityColor = (type) => {
+    const colors = {
+      drugs: 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/30',
+      diseases: 'bg-red-500/10 text-red-600 dark:text-red-400 border-red-500/30',
+      genes: 'bg-purple-500/10 text-purple-600 dark:text-purple-400 border-purple-500/30',
+      biomarkers: 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30',
+      outcomes: 'bg-green-500/10 text-green-600 dark:text-green-400 border-green-500/30'
+    };
+    return colors[type] || 'bg-gray-500/10 text-gray-600 border-gray-500/30';
+  };
+
   return (
     <div className="flex h-screen bg-background" data-testid="dashboard">
       {/* Sidebar */}
@@ -338,7 +456,7 @@ const Dashboard = () => {
         </div>
 
         {/* Navigation */}
-        <nav className="flex-1 px-2 py-1 space-y-0.5">
+        <nav className="flex-1 px-2 py-1 space-y-0.5 overflow-y-auto">
           <div className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider px-2 py-1">
             Features
           </div>
@@ -347,6 +465,7 @@ const Dashboard = () => {
             { id: 'search', icon: Search, label: 'Semantic Search' },
             { id: 'library', icon: BookOpen, label: 'Paper Library' },
             { id: 'graph', icon: GitBranch, label: 'Knowledge Graph' },
+            { id: 'trends', icon: TrendingUp, label: 'Research Trends' },
             { id: 'ingest', icon: Database, label: 'Ingest Papers' }
           ].map((item) => (
             <button
@@ -354,6 +473,7 @@ const Dashboard = () => {
               onClick={() => {
                 setActiveTab(item.id);
                 if (item.id === 'library') loadPapers();
+                if (item.id === 'trends') loadTrendsOverview();
               }}
               className={`w-full flex items-center gap-2 px-2 py-1.5 rounded text-xs transition-colors ${
                 activeTab === item.id
@@ -434,12 +554,17 @@ const Dashboard = () => {
         {/* Header */}
         <header className="h-12 px-4 flex items-center justify-between border-b border-border bg-card/30">
           <div className="flex items-center gap-3">
-            <Tabs value={activeTab} onValueChange={setActiveTab}>
+            <Tabs value={activeTab} onValueChange={(v) => {
+              setActiveTab(v);
+              if (v === 'library') loadPapers();
+              if (v === 'trends') loadTrendsOverview();
+            }}>
               <TabsList className="h-8">
                 <TabsTrigger value="chat" className="text-xs h-7 px-2">Chat</TabsTrigger>
                 <TabsTrigger value="search" className="text-xs h-7 px-2">Search</TabsTrigger>
-                <TabsTrigger value="library" className="text-xs h-7 px-2" onClick={loadPapers}>Library</TabsTrigger>
+                <TabsTrigger value="library" className="text-xs h-7 px-2">Library</TabsTrigger>
                 <TabsTrigger value="graph" className="text-xs h-7 px-2">Graph</TabsTrigger>
+                <TabsTrigger value="trends" className="text-xs h-7 px-2">Trends</TabsTrigger>
               </TabsList>
             </Tabs>
           </div>
@@ -488,7 +613,7 @@ const Dashboard = () => {
               {/* Messages */}
               <div className="flex-1 flex flex-col">
                 <ScrollArea className="flex-1 p-4">
-                  {messages.length === 0 ? (
+                  {messages.length === 0 && !streamingContent ? (
                     <div className="h-full flex items-center justify-center" data-testid="chat-empty">
                       <div className="text-center max-w-sm">
                         <Microscope className="w-10 h-10 text-primary/30 mx-auto mb-3" />
@@ -552,7 +677,16 @@ const Dashboard = () => {
                           </div>
                         </div>
                       ))}
-                      {loading && (
+                      {/* Streaming content */}
+                      {streamingContent && (
+                        <div className="mr-8 animate-fadeIn">
+                          <div className="p-3 rounded-lg message-assistant">
+                            <div className="text-xs whitespace-pre-wrap">{streamingContent}</div>
+                            <span className="inline-block w-1.5 h-4 bg-primary/60 animate-pulse ml-0.5" />
+                          </div>
+                        </div>
+                      )}
+                      {loading && !streamingContent && (
                         <div className="mr-8 animate-fadeIn">
                           <div className="p-3 rounded-lg message-assistant">
                             <div className="loading-dots">
@@ -833,7 +967,7 @@ const Dashboard = () => {
                     {graphData.entity && (
                       <div className="p-4 rounded-lg border border-border bg-card">
                         <div className="flex items-center gap-2 mb-2">
-                          <span className={`entity-badge entity-badge-${graphData.entity.entity_type}`}>
+                          <span className={`entity-badge ${getEntityColor(graphData.entity.entity_type)}`}>
                             {graphData.entity.entity_type}
                           </span>
                           <span className="text-sm font-semibold">{graphData.entity.name}</span>
@@ -850,13 +984,13 @@ const Dashboard = () => {
                         <div className="space-y-1">
                           {graphData.relationships.map((rel, i) => (
                             <div key={i} className="flex items-center gap-2 p-2 rounded bg-muted/30 text-xs">
-                              <span className={`entity-badge entity-badge-${rel.source_type}`}>
+                              <span className={`entity-badge ${getEntityColor(rel.source_type)}`}>
                                 {rel.source_name}
                               </span>
                               <ChevronRight className="w-3 h-3 text-muted-foreground" />
                               <span className="text-[10px] text-muted-foreground">{rel.relationship_type}</span>
                               <ChevronRight className="w-3 h-3 text-muted-foreground" />
-                              <span className={`entity-badge entity-badge-${rel.target_type}`}>
+                              <span className={`entity-badge ${getEntityColor(rel.target_type)}`}>
                                 {rel.target_name}
                               </span>
                               <span className="text-[9px] text-muted-foreground ml-auto">
@@ -876,7 +1010,7 @@ const Dashboard = () => {
                             <button
                               key={i}
                               onClick={() => setGraphEntity(ent.name)}
-                              className={`entity-badge entity-badge-${ent.entity_type} cursor-pointer hover:opacity-80`}
+                              className={`entity-badge ${getEntityColor(ent.entity_type)} cursor-pointer hover:opacity-80`}
                             >
                               {ent.name}
                             </button>
@@ -884,6 +1018,242 @@ const Dashboard = () => {
                         </div>
                       </div>
                     )}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Trends Tab */}
+          {activeTab === 'trends' && (
+            <div className="h-full p-4 overflow-y-auto" data-testid="trends-tab">
+              <div className="max-w-5xl mx-auto">
+                <div className="flex items-center justify-between mb-4">
+                  <div>
+                    <h2 className="text-sm font-semibold">Research Trends</h2>
+                    <p className="text-[10px] text-muted-foreground">Emerging topics, hot research areas, and entity analytics</p>
+                  </div>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-7 text-xs"
+                    onClick={loadTrendsOverview}
+                    disabled={trendsLoading}
+                  >
+                    {trendsLoading ? <Loader2 className="w-3 h-3 animate-spin mr-1" /> : <Activity className="w-3 h-3 mr-1" />}
+                    Refresh
+                  </Button>
+                </div>
+
+                {trendsLoading && !trendsOverview ? (
+                  <div className="flex items-center justify-center py-16">
+                    <div className="text-center">
+                      <Loader2 className="w-6 h-6 animate-spin text-primary mx-auto mb-2" />
+                      <p className="text-xs text-muted-foreground">Loading trends...</p>
+                    </div>
+                  </div>
+                ) : trendsOverview ? (
+                  <div className="space-y-4">
+                    {/* Overview Stats */}
+                    <div className="grid grid-cols-4 gap-2">
+                      <div className="p-3 rounded-lg border border-border bg-card">
+                        <div className="flex items-center gap-2 mb-1">
+                          <BarChart3 className="w-4 h-4 text-primary" />
+                          <span className="text-[10px] text-muted-foreground">Papers</span>
+                        </div>
+                        <div className="text-xl font-bold">{Object.values(trendsOverview.papers_by_source || {}).reduce((a, b) => a + b, 0)}</div>
+                      </div>
+                      <div className="p-3 rounded-lg border border-border bg-card">
+                        <div className="flex items-center gap-2 mb-1">
+                          <TrendingUp className="w-4 h-4 text-green-500" />
+                          <span className="text-[10px] text-muted-foreground">Top Entities</span>
+                        </div>
+                        <div className="text-xl font-bold">{trendsOverview.top_entities?.length || 0}</div>
+                      </div>
+                      <div className="p-3 rounded-lg border border-border bg-card">
+                        <div className="flex items-center gap-2 mb-1">
+                          <Flame className="w-4 h-4 text-orange-500" />
+                          <span className="text-[10px] text-muted-foreground">Hot Relationships</span>
+                        </div>
+                        <div className="text-xl font-bold">{trendsOverview.hot_relationships?.length || 0}</div>
+                      </div>
+                      <div className="p-3 rounded-lg border border-border bg-card">
+                        <div className="flex items-center gap-2 mb-1">
+                          <Clock className="w-4 h-4 text-blue-500" />
+                          <span className="text-[10px] text-muted-foreground">Trending Topics</span>
+                        </div>
+                        <div className="text-xl font-bold">{trendsOverview.trending_topics?.length || 0}</div>
+                      </div>
+                    </div>
+
+                    {/* Trending Topics */}
+                    {trendsOverview.trending_topics?.length > 0 && (
+                      <div className="p-4 rounded-lg border border-border bg-card">
+                        <h3 className="text-xs font-semibold mb-3 flex items-center gap-2">
+                          <TrendingUp className="w-3.5 h-3.5 text-primary" />
+                          Trending Topics
+                        </h3>
+                        <div className="flex flex-wrap gap-1.5">
+                          {trendsOverview.trending_topics.slice(0, 15).map((topic, i) => (
+                            <div
+                              key={i}
+                              className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-md text-[10px] border ${getEntityColor(topic.type)}`}
+                            >
+                              <span className="font-medium">{topic.name}</span>
+                              <span className="text-[9px] opacity-70">{topic.count}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Two Column Layout */}
+                    <div className="grid grid-cols-2 gap-4">
+                      {/* Top Entities */}
+                      <div className="p-4 rounded-lg border border-border bg-card">
+                        <h3 className="text-xs font-semibold mb-3 flex items-center gap-2">
+                          <BarChart3 className="w-3.5 h-3.5 text-primary" />
+                          Most Cited Entities
+                        </h3>
+                        <div className="space-y-2">
+                          {trendsOverview.top_entities?.slice(0, 10).map((entity, i) => (
+                            <div key={i} className="flex items-center gap-2">
+                              <span className="text-[10px] text-muted-foreground w-4">{i + 1}</span>
+                              <div className="flex-1">
+                                <div className="flex items-center justify-between mb-0.5">
+                                  <span className={`entity-badge ${getEntityColor(entity.entity_type)}`}>
+                                    {entity.name}
+                                  </span>
+                                  <span className="text-[9px] text-muted-foreground">{entity.paper_count} papers</span>
+                                </div>
+                                <Progress 
+                                  value={(entity.paper_count / (trendsOverview.top_entities[0]?.paper_count || 1)) * 100} 
+                                  className="h-1"
+                                />
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* Hot Relationships */}
+                      <div className="p-4 rounded-lg border border-border bg-card">
+                        <h3 className="text-xs font-semibold mb-3 flex items-center gap-2">
+                          <Flame className="w-3.5 h-3.5 text-orange-500" />
+                          Hot Relationships
+                        </h3>
+                        <div className="space-y-1.5">
+                          {trendsOverview.hot_relationships?.slice(0, 8).map((rel, i) => (
+                            <div key={i} className="flex items-center gap-1.5 p-1.5 rounded bg-muted/30 text-[10px]">
+                              <span className={`entity-badge ${getEntityColor(rel.source_type)}`}>
+                                {rel.source_name}
+                              </span>
+                              <ArrowUpRight className="w-3 h-3 text-muted-foreground" />
+                              <span className="text-muted-foreground">{rel.relationship_type}</span>
+                              <ArrowUpRight className="w-3 h-3 text-muted-foreground" />
+                              <span className={`entity-badge ${getEntityColor(rel.target_type)}`}>
+                                {rel.target_name}
+                              </span>
+                              <Badge variant="secondary" className="ml-auto text-[9px] h-4 px-1">
+                                {rel.evidence_count || 1}
+                              </Badge>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Emerging Research Areas */}
+                    {emergingResearch?.hot_research_areas?.length > 0 && (
+                      <div className="p-4 rounded-lg border border-border bg-card">
+                        <h3 className="text-xs font-semibold mb-3 flex items-center gap-2">
+                          <Activity className="w-3.5 h-3.5 text-green-500" />
+                          Hot Research Areas
+                        </h3>
+                        <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
+                          {emergingResearch.hot_research_areas.slice(0, 10).map((area, i) => (
+                            <div key={i} className="p-2 rounded border border-border bg-muted/20 text-center">
+                              <div className="text-[10px] font-medium text-red-600 dark:text-red-400 mb-0.5">
+                                {area.disease}
+                              </div>
+                              <div className="text-[9px] text-muted-foreground mb-1">+</div>
+                              <div className="text-[10px] font-medium text-blue-600 dark:text-blue-400">
+                                {area.drug}
+                              </div>
+                              <div className="text-[9px] text-muted-foreground mt-1">
+                                Score: {area.combined_score}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Entity Type Breakdown */}
+                    <div className="p-4 rounded-lg border border-border bg-card">
+                      <h3 className="text-xs font-semibold mb-3">Entity Type Analysis</h3>
+                      <Tabs value={selectedTrendType} onValueChange={(v) => {
+                        setSelectedTrendType(v);
+                        loadEntityTrends(v);
+                      }}>
+                        <TabsList className="h-7 mb-3">
+                          {['drugs', 'diseases', 'genes', 'biomarkers'].map((type) => (
+                            <TabsTrigger key={type} value={type} className="text-[10px] h-6 px-2 capitalize">
+                              {type}
+                            </TabsTrigger>
+                          ))}
+                        </TabsList>
+                      </Tabs>
+                      
+                      {trendsOverview.entities_by_type?.[selectedTrendType]?.length > 0 && (
+                        <div className="grid grid-cols-5 gap-2">
+                          {trendsOverview.entities_by_type[selectedTrendType].slice(0, 10).map((entity, i) => (
+                            <div
+                              key={i}
+                              className={`p-2 rounded border ${getEntityColor(selectedTrendType)} cursor-pointer hover:opacity-80`}
+                              onClick={() => {
+                                setGraphEntity(entity.name);
+                                setActiveTab('graph');
+                              }}
+                            >
+                              <div className="text-[10px] font-medium truncate">{entity.name}</div>
+                              <div className="text-[9px] opacity-70">{entity.paper_count} papers</div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Papers by Source */}
+                    {trendsOverview.papers_by_source && Object.keys(trendsOverview.papers_by_source).length > 0 && (
+                      <div className="p-4 rounded-lg border border-border bg-card">
+                        <h3 className="text-xs font-semibold mb-3">Papers by Source</h3>
+                        <div className="flex gap-4">
+                          {Object.entries(trendsOverview.papers_by_source).map(([source, count], i) => (
+                            <div key={i} className="flex-1 text-center p-3 rounded bg-muted/30">
+                              <div className="text-2xl font-bold text-primary">{count}</div>
+                              <div className="text-[10px] text-muted-foreground capitalize">{source}</div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="text-center py-16">
+                    <TrendingUp className="w-10 h-10 text-muted-foreground/30 mx-auto mb-3" />
+                    <h3 className="text-sm font-semibold mb-1">No Trends Data</h3>
+                    <p className="text-xs text-muted-foreground mb-4">
+                      Ingest some papers first to see research trends and analytics.
+                    </p>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setActiveTab('ingest')}
+                    >
+                      <Download className="w-3.5 h-3.5 mr-1" />
+                      Ingest Papers
+                    </Button>
                   </div>
                 )}
               </div>
