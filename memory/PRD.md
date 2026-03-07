@@ -1,107 +1,75 @@
 # Medical Research Copilot Platform - PRD
 
-## 5-Layer Architecture Implementation
-
+## Architecture
 ```
-+---------------------------+
-|   Research Sources        |  Layer 1: PubMed, PMC, bioRxiv, medRxiv, ClinicalTrials.gov
-+-----------+---------------+
-            |
-+-----------v---------------+
-|  Ingestion Pipeline       |  Layer 2: Background batch processing, metadata extraction
-+-----------+---------------+
-            |
-+-----------v---------------+
-| Document Processing       |  Layer 3: NLP entity extraction (drugs, diseases, genes, biomarkers)
-+-----------+---------------+
-            |
-+----------+-+--------------+
-| Vector DB| Knowledge Graph|  Layer 4: ChromaDB + MongoDB graph storage
-+----+-----+------+---------+
-     +------+-----+
-            |
-+-----------v---------------+
-| AI Reasoning Layer        |  Layer 5: Multi-model LLM (GPT-5.2, Claude, Gemini) + Agents
-+-----------+---------------+
-            |
-+-----------v---------------+
-| Research Copilot UI       |  React dashboard with D3.js graphs, Recharts analytics
-+---------------------------+
+Frontend (React + Tailwind + Recharts + D3.js)
+   -> react-router nested routes: /dashboard/{chat,search,library,workspace,graph,trends,alerts,ingest}
+   
+Backend (FastAPI + Motor + ChromaDB)
+   -> Modular: routes/{auth,chat,papers,alerts,graph,workspace}.py
+   -> Services: services/{reasoning,nlp,ingestion,pdf_parser}.py
+   -> Models: models/schemas.py
+   -> Database: db.py (MongoDB + ChromaDB)
+
+Data Sources: PubMed, PMC, bioRxiv, medRxiv, ClinicalTrials.gov
+AI: Multi-agent reasoning (Literature Review, Evidence Synthesis, Drug Discovery, Clinical Insights)
+Auth: Emergent Google OAuth
 ```
 
-## Current Data Stats (2026-03-07)
-- **Papers**: 326+
-- **Entities**: 535+
-- **Relationships**: 644+
-- **Sources**: PubMed, PMC, bioRxiv, medRxiv, ClinicalTrials.gov
+## Implemented Features (as of 2026-03-07)
 
-## Implemented Features
+### Phase 1 - Refactoring (DONE)
+- [x] Backend server.py (2200 lines) split into 6 route modules + 4 services + models + db
+- [x] Frontend Dashboard.js (1500 lines) split into 8 page components with react-router-dom
+- [x] Clean separation of concerns
 
-### Layer 1: Research Sources
-- [x] PubMed E-utilities API (esearch, efetch)
-- [x] PubMed Central (PMC) API
-- [x] bioRxiv via Europe PMC API (PUBLISHER:bioRxiv filter)
-- [x] medRxiv via Europe PMC API (PUBLISHER:medRxiv filter)
-- [x] ClinicalTrials.gov API v2
+### Phase 2 - Core Features (DONE)
+- [x] **Multi-agent AI reasoning** - 4 specialized agents (Literature Review, Evidence Synthesis, Drug Discovery, Clinical Insights) with orchestrator synthesis
+- [x] **Evidence scoring** - Papers scored 0-1 based on metadata quality (abstract length, author count, DOI, journal type, entity richness)
+- [x] **Contradiction detection** - Identifies potential treatment-vs-association contradictions across knowledge graph
+- [x] **PDF parsing** - Full-text extraction via Europe PMC API (DOI-based lookup, PMC full text XML parsing)
+- [x] **All 5 data sources working** - PubMed, PMC, bioRxiv (via Europe PMC), medRxiv (via Europe PMC), ClinicalTrials.gov
+- [x] **Background pipeline** - FastAPI BackgroundTasks with progress tracking, memory-safe batching
 
-### Layer 2: Ingestion Pipeline
-- [x] Background ingestion via FastAPI BackgroundTasks
-- [x] Pipeline status tracking endpoint `/api/pipeline/status`
-- [x] Query-based ingestion `/api/papers/ingest` (all 5 sources)
-- [x] Memory-safe batched processing with gc.collect()
-- [x] Duplicate detection
+### Phase 3 - User Features (DONE)  
+- [x] **Paper Workspace** - Create workspaces, add/remove papers, search to add
+- [x] **Paper Annotations** - Add notes with tags to papers within workspaces
+- [x] **Collaboration** - Invite collaborators by email with role-based access (viewer/editor/admin)
+- [x] **Comments** - Threaded discussion within workspaces
+- [x] **Research Alerts** - Create, toggle, run, delete alerts with match tracking
+- [x] **Streaming AI Chat** - SSE streaming with multi-agent responses
+- [x] **Advanced Trends** - Emerging research areas, entity analysis, timeline, hot areas
 
-### Layer 3: Document Processing
-- [x] Entity extraction (drugs, diseases, genes, biomarkers, outcomes)
-- [x] Relationship extraction (treats, associated_with, predicts)
-- [x] Keyword matching and pattern-based NER
+## API Endpoints (42 total)
+- Auth: /api/auth/{session,me,logout,preferences}
+- Chat: /api/chat/{models,message,stream,history,sessions,session}
+- Papers: /api/papers/{ingest,embed,list,get,save,saved/list,saved/delete}
+- Pipeline: /api/pipeline/{ingest-all,status,ingest-specialized}
+- Graph: /api/graph/{query,stats,evidence-analysis}
+- Trends: /api/trends/{overview,entity,emerging,timeline}
+- Search: /api/search/semantic
+- Alerts: /api/alerts/{create,list,get,update,delete,toggle,run,matches}
+- Workspace: /api/workspace/{create,list,get,add-paper,remove-paper,delete,annotate,invite,comment}
+- PDF: /api/pdf/parse
+- Topics: /api/topics/available
 
-### Layer 4: Storage
-- [x] ChromaDB vector embeddings for semantic search
-- [x] MongoDB knowledge graph (entities, relationships collections)
-- [x] Batch embedding with `/api/papers/embed`
+## Database Collections
+- papers, entities, relationships (knowledge graph)
+- users, user_sessions (auth)
+- chat_messages (AI conversations)
+- research_alerts, alert_matches (monitoring)
+- workspaces, annotations, comments (collaboration)
+- saved_papers (user library)
 
-### Layer 5: AI Reasoning
-- [x] Multi-model support (GPT-5.2, GPT-4o, Claude Sonnet/Haiku, Gemini 3 Flash/Pro)
-- [x] Context-aware responses with paper citations
-- [x] Streaming responses via SSE
+## Testing Status
+- Backend: 97% (34/35 tests, 1 intermittent LLM timeout)
+- Frontend: 100% (all 8 pages load, navigation works)
+- Test reports: /app/test_reports/iteration_6.json
 
-### UI/Visualization
-- [x] D3.js interactive knowledge graph
-- [x] Recharts trend analytics (timeline, pie, bar charts)
-- [x] Collapsible sidebar navigation
-- [x] Dark/light theme support
+## Known Limitations
+- bioRxiv/medRxiv use Europe PMC as proxy (direct API unreachable from container)
+- Chat timeouts possible with slow LLM responses (502 on proxy timeout)
+- PDF full-text only available for PMC-indexed papers
 
-### Research Alerts
-- [x] Create/Read/Update/Delete alerts
-- [x] Toggle enable/disable alerts
-- [x] Run alerts manually (ingests matching papers)
-- [x] Unread matches tracking
-- [x] Alert match notifications
-
-## API Endpoints
-- POST `/api/pipeline/ingest-all` - Background 5-layer ingestion
-- GET `/api/pipeline/status` - Pipeline progress tracking
-- POST `/api/papers/ingest` - Single source ingestion (all 5 sources)
-- POST `/api/papers/embed` - Batch ChromaDB embedding
-- POST `/api/search/semantic` - Vector similarity search
-- POST `/api/graph/query` - Knowledge graph exploration
-- GET `/api/trends/overview` - Research analytics
-- POST `/api/chat/message` - AI reasoning with citations
-- POST `/api/chat/stream` - Streaming AI responses
-- POST `/api/alerts/create` - Create research alert
-- GET `/api/alerts` - List user alerts
-- POST `/api/alerts/{id}/run` - Run alert manually
-- POST `/api/alerts/{id}/toggle` - Toggle alert
-- DELETE `/api/alerts/{id}` - Delete alert
-
-## Next Steps (P1)
-1. Add GROBID PDF full-text parsing
-2. Implement multi-agent AI reasoning (LangGraph)
-3. Add evidence scoring and contradictory papers
-4. Paper Workspace (save, collect, annotate)
-
-## Known Issues
-- bioRxiv API direct access unreachable from container; using Europe PMC as reliable alternative
-- AI Reasoning is single LLM call, not multi-agent system yet
-- Document Processing uses abstracts only (no full-text PDF parsing yet)
+## Next Steps
+- None currently scheduled. All planned features implemented.
