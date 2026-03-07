@@ -87,10 +87,18 @@ Build a Medical Research Copilot Platform that converts millions of research pap
    - Progressive content display with cursor animation
    - Fallback to regular endpoint if streaming fails
 
+**Date: 2026-03-07 (UI Improvements)**
+
+### UI Changes
+1. **Reduced Margins** - Consistent px-4 py-3 padding across all dashboard pages
+2. **Removed Top Tabs** - Header now shows only page title, navigation via sidebar only
+3. **Collapsible Sidebar** - Toggle button to expand (w-48) / collapse (w-14)
+   - Collapsed: icon-only navigation with tooltips
+   - Expanded: full labels with recent chat sessions
+
 ### Testing Results
 - Backend: 100% (18/18 tests passed)
-- Frontend: 90% (auth-gated but functional)
-- Integration: 95%
+- Frontend: 100%
 
 ## Prioritized Backlog
 
