@@ -406,6 +406,321 @@ async def fetch_biorxiv_papers(query: str, max_results: int = 50, server: str = 
     
     return papers
 
+# ====================== LAYER 1: ADDITIONAL DATA SOURCES ======================
+
+async def fetch_pmc_papers(query: str, max_results: int = 50) -> List[Dict]:
+    """Layer 1: Fetch full-text papers from PubMed Central"""
+    papers = []
+    base_url = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils"
+    
+    async with httpx.AsyncClient(timeout=60.0) as http_client:
+        # Search PMC
+        search_url = f"{base_url}/esearch.fcgi"
+        search_params = {
+            "db": "pmc",
+            "term": f"{query}[Title/Abstract]",
+            "retmax": max_results,
+            "retmode": "json"
+        }
+        
+        search_resp = await http_client.get(search_url, params=search_params)
+        if search_resp.status_code != 200:
+            return papers
+        
+        search_data = search_resp.json()
+        pmcids = search_data.get("esearchresult", {}).get("idlist", [])
+        
+        if not pmcids:
+            return papers
+        
+        # Fetch summaries
+        summary_url = f"{base_url}/esummary.fcgi"
+        summary_params = {
+            "db": "pmc",
+            "id": ",".join(pmcids),
+            "retmode": "json"
+        }
+        
+        summary_resp = await http_client.get(summary_url, params=summary_params)
+        if summary_resp.status_code != 200:
+            return papers
+        
+        summary_data = summary_resp.json()
+        results = summary_data.get("result", {})
+        
+        for pmcid in pmcids:
+            if pmcid in results:
+                article = results[pmcid]
+                authors = []
+                for auth in article.get("authors", []):
+                    if auth.get("name"):
+                        authors.append(auth["name"])
+                
+                papers.append({
+                    "source": "pmc",
+                    "external_id": f"PMC{pmcid}",
+                    "title": article.get("title", ""),
+                    "authors": authors,
+                    "abstract": article.get("source", ""),
+                    "journal": article.get("fulljournalname", ""),
+                    "publication_date": article.get("pubdate", ""),
+                    "doi": article.get("articleids", [{}])[0].get("value", "") if article.get("articleids") else "",
+                    "url": f"https://www.ncbi.nlm.nih.gov/pmc/articles/PMC{pmcid}/",
+                    "keywords": []
+                })
+    
+    return papers
+
+async def fetch_clinicaltrials(query: str, max_results: int = 50) -> List[Dict]:
+    """Layer 1: Fetch clinical trials from ClinicalTrials.gov"""
+    papers = []
+    base_url = "https://clinicaltrials.gov/api/v2/studies"
+    
+    async with httpx.AsyncClient(timeout=30.0) as http_client:
+        params = {
+            "query.term": query,
+            "pageSize": max_results,
+            "format": "json"
+        }
+        
+        resp = await http_client.get(base_url, params=params)
+        if resp.status_code != 200:
+            return papers
+        
+        data = resp.json()
+        studies = data.get("studies", [])
+        
+        for study in studies:
+            protocol = study.get("protocolSection", {})
+            id_module = protocol.get("identificationModule", {})
+            desc_module = protocol.get("descriptionModule", {})
+            status_module = protocol.get("statusModule", {})
+            
+            nct_id = id_module.get("nctId", "")
+            title = id_module.get("officialTitle") or id_module.get("briefTitle", "")
+            
+            papers.append({
+                "source": "clinicaltrials",
+                "external_id": nct_id,
+                "title": title,
+                "authors": [],
+                "abstract": desc_module.get("briefSummary", ""),
+                "journal": "ClinicalTrials.gov",
+                "publication_date": status_module.get("studyFirstPostDateStruct", {}).get("date", ""),
+                "doi": "",
+                "url": f"https://clinicaltrials.gov/study/{nct_id}",
+                "keywords": protocol.get("conditionsModule", {}).get("conditions", [])
+            })
+    
+    return papers
+
+# ====================== LAYER 2: ENHANCED INGESTION PIPELINE ======================
+
+async def process_and_store_paper(paper_data: Dict) -> Optional[str]:
+    """Layer 2 & 3: Process paper through NLP pipeline and store"""
+    # Check if already exists
+    existing = await db.papers.find_one({
+        "source": paper_data["source"],
+        "external_id": paper_data["external_id"]
+    }, {"_id": 0})
+    
+    if existing:
+        return None
+    
+    # Layer 3: Document Processing - NLP + Entity Extraction
+    text = f"{paper_data['title']} {paper_data['abstract']}"
+    entities = extract_entities(text)
+    relationships = extract_relationships(entities)
+    
+    # Create paper document
+    paper = {
+        "paper_id": f"paper_{uuid.uuid4().hex[:12]}",
+        "source": paper_data["source"],
+        "external_id": paper_data["external_id"],
+        "title": paper_data["title"],
+        "authors": paper_data["authors"],
+        "abstract": paper_data["abstract"],
+        "journal": paper_data.get("journal"),
+        "publication_date": paper_data.get("publication_date"),
+        "doi": paper_data.get("doi"),
+        "url": paper_data.get("url"),
+        "keywords": paper_data.get("keywords", []),
+        "entities": entities,
+        "relationships": relationships,
+        "embedded": False,
+        "created_at": datetime.now(timezone.utc).isoformat()
+    }
+    
+    await db.papers.insert_one(paper)
+    
+    # Layer 4: Update Knowledge Graph
+    for entity_type, entity_list in entities.items():
+        for entity_name in entity_list:
+            await db.entities.update_one(
+                {"name": entity_name.lower(), "entity_type": entity_type},
+                {
+                    "$setOnInsert": {
+                        "entity_id": f"entity_{uuid.uuid4().hex[:12]}",
+                        "name": entity_name.lower(),
+                        "entity_type": entity_type,
+                        "aliases": [],
+                        "created_at": datetime.now(timezone.utc).isoformat()
+                    },
+                    "$addToSet": {"paper_ids": paper["paper_id"]}
+                },
+                upsert=True
+            )
+    
+    # Store relationships
+    for rel in relationships:
+        await db.relationships.update_one(
+            {
+                "source_name": rel["source"].lower(),
+                "relationship_type": rel["relationship"],
+                "target_name": rel["target"].lower()
+            },
+            {
+                "$setOnInsert": {
+                    "relationship_id": f"rel_{uuid.uuid4().hex[:12]}",
+                    "source_name": rel["source"].lower(),
+                    "source_type": rel["source_type"],
+                    "relationship_type": rel["relationship"],
+                    "target_name": rel["target"].lower(),
+                    "target_type": rel["target_type"],
+                    "created_at": datetime.now(timezone.utc).isoformat()
+                },
+                "$addToSet": {"paper_ids": paper["paper_id"]},
+                "$inc": {"evidence_count": 1}
+            },
+            upsert=True
+        )
+    
+    return paper["paper_id"]
+
+# ====================== BATCH INGESTION ENDPOINT ======================
+
+@api_router.post("/pipeline/ingest-all")
+async def ingest_all_sources(user: User = Depends(get_current_user)):
+    """Master ingestion from all 5 data sources with full pipeline processing"""
+    results = {
+        "pubmed": {"found": 0, "ingested": 0},
+        "pmc": {"found": 0, "ingested": 0},
+        "biorxiv": {"found": 0, "ingested": 0},
+        "medrxiv": {"found": 0, "ingested": 0},
+        "clinicaltrials": {"found": 0, "ingested": 0}
+    }
+    
+    # Medical research queries for comprehensive coverage
+    queries = [
+        "cancer immunotherapy",
+        "CRISPR gene therapy",
+        "COVID-19 treatment",
+        "diabetes mellitus",
+        "cardiovascular disease",
+        "Alzheimer disease",
+        "machine learning diagnosis"
+    ]
+    
+    for query in queries:
+        # Layer 1: Fetch from all sources
+        try:
+            pubmed_papers = await fetch_pubmed_papers(query, 30)
+            results["pubmed"]["found"] += len(pubmed_papers)
+            for paper in pubmed_papers:
+                if await process_and_store_paper(paper):
+                    results["pubmed"]["ingested"] += 1
+        except Exception as e:
+            logger.error(f"PubMed error: {e}")
+        
+        try:
+            pmc_papers = await fetch_pmc_papers(query, 20)
+            results["pmc"]["found"] += len(pmc_papers)
+            for paper in pmc_papers:
+                if await process_and_store_paper(paper):
+                    results["pmc"]["ingested"] += 1
+        except Exception as e:
+            logger.error(f"PMC error: {e}")
+        
+        try:
+            biorxiv_papers = await fetch_biorxiv_papers(query, 20, "biorxiv")
+            results["biorxiv"]["found"] += len(biorxiv_papers)
+            for paper in biorxiv_papers:
+                if await process_and_store_paper(paper):
+                    results["biorxiv"]["ingested"] += 1
+        except Exception as e:
+            logger.error(f"bioRxiv error: {e}")
+        
+        try:
+            medrxiv_papers = await fetch_biorxiv_papers(query, 20, "medrxiv")
+            results["medrxiv"]["found"] += len(medrxiv_papers)
+            for paper in medrxiv_papers:
+                if await process_and_store_paper(paper):
+                    results["medrxiv"]["ingested"] += 1
+        except Exception as e:
+            logger.error(f"medRxiv error: {e}")
+        
+        try:
+            trials = await fetch_clinicaltrials(query, 15)
+            results["clinicaltrials"]["found"] += len(trials)
+            for trial in trials:
+                if await process_and_store_paper(trial):
+                    results["clinicaltrials"]["ingested"] += 1
+        except Exception as e:
+            logger.error(f"ClinicalTrials error: {e}")
+    
+    # Layer 4: Batch embed into vector DB
+    await embed_papers_batch()
+    
+    total_ingested = sum(r["ingested"] for r in results.values())
+    total_found = sum(r["found"] for r in results.values())
+    
+    return {
+        "message": f"Pipeline complete: {total_ingested} papers ingested from {total_found} found",
+        "results": results,
+        "total_ingested": total_ingested,
+        "total_found": total_found
+    }
+
+async def embed_papers_batch():
+    """Layer 4: Batch embed papers into ChromaDB"""
+    collection = get_paper_collection()
+    papers = await db.papers.find({"embedded": False}, {"_id": 0}).to_list(500)
+    
+    if not papers:
+        return 0
+    
+    documents = []
+    metadatas = []
+    ids = []
+    
+    for paper in papers:
+        text = f"{paper['title']}\n\n{paper['abstract']}"
+        documents.append(text)
+        metadatas.append({
+            "paper_id": paper["paper_id"],
+            "source": paper["source"],
+            "title": paper["title"][:200],
+            "publication_date": paper.get("publication_date", "")
+        })
+        ids.append(paper["paper_id"])
+    
+    # Add in batches of 100
+    for i in range(0, len(documents), 100):
+        batch_docs = documents[i:i+100]
+        batch_meta = metadatas[i:i+100]
+        batch_ids = ids[i:i+100]
+        
+        collection.add(documents=batch_docs, metadatas=batch_meta, ids=batch_ids)
+    
+    # Mark as embedded
+    paper_ids = [p["paper_id"] for p in papers]
+    await db.papers.update_many(
+        {"paper_id": {"$in": paper_ids}},
+        {"$set": {"embedded": True}}
+    )
+    
+    return len(papers)
+
 def extract_entities(text: str) -> Dict[str, List[str]]:
     """Simple entity extraction using pattern matching"""
     entities = {

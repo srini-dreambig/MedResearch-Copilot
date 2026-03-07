@@ -103,6 +103,8 @@ const Dashboard = () => {
   const [ingestSource, setIngestSource] = useState('pubmed');
   const [ingestLoading, setIngestLoading] = useState(false);
   const [ingestResult, setIngestResult] = useState(null);
+  const [ingestAllLoading, setIngestAllLoading] = useState(false);
+  const [ingestAllResult, setIngestAllResult] = useState(null);
   
   // Trends state
   const [trendsOverview, setTrendsOverview] = useState(null);
@@ -411,6 +413,27 @@ const Dashboard = () => {
       setIngestResult({ error: 'Failed to ingest papers' });
     } finally {
       setIngestLoading(false);
+    }
+  };
+
+  // Ingest all sources (5-layer pipeline)
+  const ingestAllSources = async () => {
+    setIngestAllLoading(true);
+    setIngestAllResult(null);
+    try {
+      const response = await axios.post(`${API}/pipeline/ingest-all`, {}, { 
+        withCredentials: true,
+        timeout: 300000 // 5 min timeout for batch processing
+      });
+      setIngestAllResult(response.data);
+      loadPapers();
+      loadGraphStats();
+      loadTrendsOverview();
+    } catch (error) {
+      console.error('Ingest all error:', error);
+      setIngestAllResult({ message: 'Pipeline error - partial data may have been ingested', results: {} });
+    } finally {
+      setIngestAllLoading(false);
     }
   };
 
@@ -1201,10 +1224,44 @@ const Dashboard = () => {
             {/* Ingest Tab */}
             {activeTab === 'ingest' && (
               <div className="h-full px-4 py-3 overflow-y-auto" data-testid="ingest-tab">
-                <div className="max-w-lg">
-                  <p className="text-[10px] text-muted-foreground mb-3">
-                    Import papers from PubMed, bioRxiv, or medRxiv into your knowledge base.
-                  </p>
+                <div className="max-w-xl">
+                  {/* Master Ingest All Sources */}
+                  <div className="p-4 rounded-lg border-2 border-primary/30 bg-primary/5 mb-4">
+                    <h3 className="text-[11px] font-semibold mb-1 flex items-center gap-2">
+                      <Database className="w-4 h-4 text-primary" />
+                      Ingest All Sources (5-Layer Pipeline)
+                    </h3>
+                    <p className="text-[9px] text-muted-foreground mb-3">
+                      Automatically fetch from PubMed, PMC, bioRxiv, medRxiv, and ClinicalTrials.gov with NLP processing.
+                    </p>
+                    <Button 
+                      className="w-full h-9 text-[11px]" 
+                      onClick={ingestAllSources} 
+                      disabled={ingestAllLoading}
+                      data-testid="ingest-all-btn"
+                    >
+                      {ingestAllLoading ? (
+                        <><Loader2 className="w-3.5 h-3.5 animate-spin mr-1" />Running Full Pipeline...</>
+                      ) : (
+                        <><Database className="w-3.5 h-3.5 mr-1" />Run Full Ingestion Pipeline</>
+                      )}
+                    </Button>
+                    {ingestAllResult && (
+                      <div className="mt-3 p-2 rounded bg-card border border-border">
+                        <div className="text-[10px] font-medium text-primary mb-1">{ingestAllResult.message}</div>
+                        <div className="grid grid-cols-5 gap-1 text-[9px]">
+                          {Object.entries(ingestAllResult.results || {}).map(([source, data]) => (
+                            <div key={source} className="text-center p-1 bg-muted/30 rounded">
+                              <div className="font-medium capitalize">{source}</div>
+                              <div className="text-muted-foreground">{data.ingested}/{data.found}</div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="text-[9px] text-muted-foreground text-center mb-3">— or ingest by query —</div>
 
                   <div className="space-y-2">
                     <div>
@@ -1215,8 +1272,10 @@ const Dashboard = () => {
                         </SelectTrigger>
                         <SelectContent>
                           <SelectItem value="pubmed" className="text-[11px]">PubMed</SelectItem>
+                          <SelectItem value="pmc" className="text-[11px]">PubMed Central (PMC)</SelectItem>
                           <SelectItem value="biorxiv" className="text-[11px]">bioRxiv</SelectItem>
                           <SelectItem value="medrxiv" className="text-[11px]">medRxiv</SelectItem>
+                          <SelectItem value="clinicaltrials" className="text-[11px]">ClinicalTrials.gov</SelectItem>
                         </SelectContent>
                       </Select>
                     </div>
