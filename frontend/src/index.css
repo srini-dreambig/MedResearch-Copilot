@@ -1,0 +1,189 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;500;600;700&display=swap');
+
+body {
+    margin: 0;
+    font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    font-size: 13px;
+}
+
+code {
+    font-family: 'IBM Plex Mono', source-code-pro, Menlo, Monaco, Consolas, monospace;
+}
+
+@layer base {
+    :root {
+        --background: 48 20% 97%;
+        --foreground: 220 15% 15%;
+        --card: 0 0% 100%;
+        --card-foreground: 220 15% 15%;
+        --popover: 0 0% 100%;
+        --popover-foreground: 220 15% 15%;
+        --primary: 142 70% 45%;
+        --primary-foreground: 0 0% 100%;
+        --secondary: 45 30% 92%;
+        --secondary-foreground: 220 15% 20%;
+        --muted: 45 20% 94%;
+        --muted-foreground: 220 10% 45%;
+        --accent: 142 70% 45%;
+        --accent-foreground: 0 0% 100%;
+        --destructive: 0 84% 60%;
+        --destructive-foreground: 0 0% 100%;
+        --border: 45 15% 88%;
+        --input: 45 15% 88%;
+        --ring: 142 70% 45%;
+        --chart-1: 142 70% 45%;
+        --chart-2: 45 80% 55%;
+        --chart-3: 200 70% 50%;
+        --chart-4: 280 65% 60%;
+        --chart-5: 340 75% 55%;
+        --radius: 0.5rem;
+        --sidebar-bg: 48 25% 96%;
+    }
+    .dark {
+        --background: 220 20% 10%;
+        --foreground: 45 20% 95%;
+        --card: 220 18% 13%;
+        --card-foreground: 45 20% 95%;
+        --popover: 220 18% 13%;
+        --popover-foreground: 45 20% 95%;
+        --primary: 142 70% 50%;
+        --primary-foreground: 220 20% 10%;
+        --secondary: 220 15% 18%;
+        --secondary-foreground: 45 20% 90%;
+        --muted: 220 15% 18%;
+        --muted-foreground: 45 10% 60%;
+        --accent: 142 70% 50%;
+        --accent-foreground: 220 20% 10%;
+        --destructive: 0 62% 50%;
+        --destructive-foreground: 0 0% 100%;
+        --border: 220 15% 20%;
+        --input: 220 15% 20%;
+        --ring: 142 70% 50%;
+        --chart-1: 142 70% 50%;
+        --chart-2: 45 80% 60%;
+        --chart-3: 200 70% 55%;
+        --chart-4: 280 65% 65%;
+        --chart-5: 340 75% 60%;
+        --sidebar-bg: 220 18% 11%;
+    }
+}
+
+@layer base {
+    * {
+        @apply border-border;
+    }
+    body {
+        @apply bg-background text-foreground;
+    }
+}
+
+@layer base {
+    [data-debug-wrapper="true"] {
+        display: contents !important;
+    }
+}
+
+/* Scrollbar styling */
+::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+}
+
+::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+    background: hsl(var(--muted-foreground) / 0.3);
+    border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+    background: hsl(var(--muted-foreground) / 0.5);
+}
+
+/* Custom animations */
+@keyframes fadeIn {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes slideIn {
+    from { opacity: 0; transform: translateX(-8px); }
+    to { opacity: 1; transform: translateX(0); }
+}
+
+.animate-fadeIn {
+    animation: fadeIn 0.2s ease-out;
+}
+
+.animate-slideIn {
+    animation: slideIn 0.2s ease-out;
+}
+
+/* Gradient backgrounds */
+.gradient-light {
+    background: linear-gradient(135deg, 
+        hsl(48 30% 97%) 0%,
+        hsl(142 30% 95%) 50%,
+        hsl(45 40% 95%) 100%
+    );
+}
+
+.dark .gradient-light {
+    background: linear-gradient(135deg, 
+        hsl(220 20% 10%) 0%,
+        hsl(220 18% 12%) 50%,
+        hsl(220 20% 11%) 100%
+    );
+}
+
+/* Message bubbles */
+.message-user {
+    @apply bg-primary/10 border border-primary/20;
+}
+
+.message-assistant {
+    @apply bg-card border border-border;
+}
+
+/* Citation links */
+.citation-link {
+    @apply inline-flex items-center justify-center w-4 h-4 text-[10px] font-medium bg-primary/20 text-primary rounded-sm cursor-pointer hover:bg-primary/30 transition-colors;
+}
+
+/* Graph node styling */
+.graph-node {
+    @apply rounded-full flex items-center justify-center text-xs font-medium shadow-sm transition-all duration-200;
+}
+
+.graph-node-drug {
+    @apply bg-blue-500/20 text-blue-700 dark:text-blue-300 border border-blue-500/30;
+}
+
+.graph-node-disease {
+    @apply bg-red-500/20 text-red-700 dark:text-red-300 border border-red-500/30;
+}
+
+.graph-node-gene {
+    @apply bg-purple-500/20 text-purple-700 dark:text-purple-300 border border-purple-500/30;
+}
+
+.graph-node-biomarker {
+    @apply bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/30;
+}
+
+/* Compact typography */
+.text-compact {
+    @apply text-xs leading-relaxed;
+}
+
+.heading-compact {
+    @apply text-sm font-semibold;
+}

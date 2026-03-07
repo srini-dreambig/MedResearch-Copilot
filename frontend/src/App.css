@@ -1,0 +1,83 @@
+/* App-specific styles */
+.app-container {
+    @apply min-h-screen w-full;
+}
+
+.sidebar {
+    @apply w-56 h-screen fixed left-0 top-0 border-r border-border flex flex-col;
+    background: hsl(var(--sidebar-bg));
+}
+
+.main-content {
+    @apply ml-56 min-h-screen;
+}
+
+/* Chat input area */
+.chat-input-container {
+    @apply fixed bottom-0 right-0 p-4 bg-background/80 backdrop-blur-sm border-t border-border;
+    left: 14rem;
+}
+
+/* Paper cards */
+.paper-card {
+    @apply p-3 rounded-lg border border-border bg-card hover:border-primary/30 transition-all duration-200 cursor-pointer;
+}
+
+.paper-card:hover {
+    @apply shadow-sm;
+}
+
+/* Entity badges */
+.entity-badge {
+    @apply inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium;
+}
+
+.entity-badge-drug {
+    @apply bg-blue-500/10 text-blue-600 dark:text-blue-400;
+}
+
+.entity-badge-disease {
+    @apply bg-red-500/10 text-red-600 dark:text-red-400;
+}
+
+.entity-badge-gene {
+    @apply bg-purple-500/10 text-purple-600 dark:text-purple-400;
+}
+
+.entity-badge-biomarker {
+    @apply bg-amber-500/10 text-amber-600 dark:text-amber-400;
+}
+
+/* Model selector */
+.model-selector {
+    @apply flex items-center gap-1.5 px-2 py-1 rounded-md border border-border bg-card text-xs cursor-pointer hover:border-primary/30 transition-colors;
+}
+
+/* Loading states */
+.loading-dots {
+    @apply flex gap-1;
+}
+
+.loading-dots span {
+    @apply w-1.5 h-1.5 rounded-full bg-primary/60;
+    animation: bounce 1.4s infinite ease-in-out both;
+}
+
+.loading-dots span:nth-child(1) { animation-delay: -0.32s; }
+.loading-dots span:nth-child(2) { animation-delay: -0.16s; }
+.loading-dots span:nth-child(3) { animation-delay: 0s; }
+
+@keyframes bounce {
+    0%, 80%, 100% { transform: scale(0); }
+    40% { transform: scale(1); }
+}
+
+/* Evidence panel */
+.evidence-panel {
+    @apply border-l border-border bg-muted/30 overflow-y-auto;
+}
+
+/* Search results */
+.search-highlight {
+    @apply bg-primary/20 text-primary px-0.5 rounded;
+}
