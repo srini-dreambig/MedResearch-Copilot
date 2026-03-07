@@ -1,4 +1,4 @@
-from fastapi import FastAPI, APIRouter, HTTPException, Depends, Response, Request, Query
+from fastapi import FastAPI, APIRouter, HTTPException, Depends, Response, Request, Query, BackgroundTasks
 from fastapi.responses import StreamingResponse
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
@@ -14,6 +14,7 @@ import httpx
 import asyncio
 import json
 import re
+import gc
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -439,42 +440,44 @@ async def fetch_pubmed_papers(query: str, max_results: int = 50) -> List[Dict]:
     return papers
 
 async def fetch_biorxiv_papers(query: str, max_results: int = 50, server: str = "biorxiv") -> List[Dict]:
-    """Fetch papers from bioRxiv/medRxiv API"""
+    """Fetch preprints from bioRxiv/medRxiv via Europe PMC API"""
     papers = []
-    base_url = f"https://api.biorxiv.org/details/{server}"
+    publisher = "bioRxiv" if server == "biorxiv" else "medRxiv"
+    search_query = f"({query}) AND SRC:PPR AND PUBLISHER:{publisher}"
     
-    # Get recent papers (last 30 days)
     async with httpx.AsyncClient(timeout=30.0) as http_client:
-        url = f"{base_url}/30d/0/json"
-        resp = await http_client.get(url)
+        params = {
+            "query": search_query,
+            "format": "json",
+            "pageSize": min(max_results, 100),
+            "resultType": "lite"
+        }
+        resp = await http_client.get(
+            "https://www.ebi.ac.uk/europepmc/webservices/rest/search",
+            params=params
+        )
         
         if resp.status_code != 200:
+            logger.warning(f"Europe PMC search failed for {server}: {resp.status_code}")
             return papers
         
         data = resp.json()
-        collection = data.get("collection", [])
+        results = data.get("resultList", {}).get("result", [])
         
-        # Filter by query terms
-        query_terms = query.lower().split()
-        filtered = []
-        for paper in collection:
-            title = paper.get("title", "").lower()
-            abstract = paper.get("abstract", "").lower()
-            if any(term in title or term in abstract for term in query_terms):
-                filtered.append(paper)
-        
-        for paper in filtered[:max_results]:
-            authors = paper.get("authors", "").split("; ") if paper.get("authors") else []
+        for item in results[:max_results]:
+            author_str = item.get("authorString", "")
+            authors = [a.strip() for a in author_str.split(",")][:10] if author_str else []
+            
             papers.append({
                 "source": server,
-                "external_id": paper.get("doi", ""),
-                "title": paper.get("title", ""),
+                "external_id": item.get("doi", item.get("id", "")),
+                "title": item.get("title", ""),
                 "authors": authors,
-                "abstract": paper.get("abstract", ""),
+                "abstract": item.get("abstractText", ""),
                 "journal": server,
-                "publication_date": paper.get("date", ""),
-                "doi": paper.get("doi", ""),
-                "url": f"https://www.{server}.org/content/{paper.get('doi', '')}",
+                "publication_date": item.get("firstPublicationDate", ""),
+                "doi": item.get("doi", ""),
+                "url": f"https://doi.org/{item.get('doi', '')}" if item.get("doi") else "",
                 "keywords": []
             })
     
@@ -671,20 +674,96 @@ async def process_and_store_paper(paper_data: Dict) -> Optional[str]:
     
     return paper["paper_id"]
 
+# ====================== BACKGROUND INGESTION TRACKER ======================
+
+ingestion_status = {
+    "running": False,
+    "progress": 0,
+    "total_queries": 0,
+    "current_query": "",
+    "results": {},
+    "started_at": None,
+    "completed_at": None,
+    "error": None
+}
+
+async def _run_background_ingestion(queries: List[str], batch_size: int = 10):
+    """Memory-safe background ingestion with batching and progress tracking"""
+    global ingestion_status
+    ingestion_status.update({
+        "running": True,
+        "progress": 0,
+        "total_queries": len(queries),
+        "current_query": "",
+        "results": {
+            "pubmed": {"found": 0, "ingested": 0},
+            "pmc": {"found": 0, "ingested": 0},
+            "biorxiv": {"found": 0, "ingested": 0},
+            "medrxiv": {"found": 0, "ingested": 0},
+            "clinicaltrials": {"found": 0, "ingested": 0}
+        },
+        "started_at": datetime.now(timezone.utc).isoformat(),
+        "completed_at": None,
+        "error": None
+    })
+    
+    try:
+        for idx, query in enumerate(queries):
+            ingestion_status["current_query"] = query
+            ingestion_status["progress"] = idx
+            
+            # Process each source with error isolation
+            source_configs = [
+                ("pubmed", lambda q: fetch_pubmed_papers(q, batch_size)),
+                ("pmc", lambda q: fetch_pmc_papers(q, batch_size)),
+                ("biorxiv", lambda q: fetch_biorxiv_papers(q, batch_size, "biorxiv")),
+                ("medrxiv", lambda q: fetch_biorxiv_papers(q, batch_size, "medrxiv")),
+                ("clinicaltrials", lambda q: fetch_clinicaltrials(q, min(batch_size, 15))),
+            ]
+            
+            for source_name, fetcher in source_configs:
+                try:
+                    papers = await fetcher(query)
+                    ingestion_status["results"][source_name]["found"] += len(papers)
+                    
+                    # Process in small batches to control memory
+                    for paper in papers:
+                        if await process_and_store_paper(paper):
+                            ingestion_status["results"][source_name]["ingested"] += 1
+                    
+                    del papers
+                except Exception as e:
+                    logger.error(f"Ingestion error [{source_name}] for '{query}': {e}")
+            
+            # Periodic garbage collection to prevent memory buildup
+            if idx % 3 == 0:
+                gc.collect()
+            
+            # Small delay between queries to avoid rate limiting
+            await asyncio.sleep(0.5)
+        
+        # Batch embed all new papers
+        await embed_papers_batch()
+        
+        ingestion_status["progress"] = len(queries)
+        ingestion_status["completed_at"] = datetime.now(timezone.utc).isoformat()
+    except Exception as e:
+        logger.error(f"Background ingestion failed: {e}")
+        ingestion_status["error"] = str(e)
+    finally:
+        ingestion_status["running"] = False
+        gc.collect()
+
 # ====================== BATCH INGESTION ENDPOINT ======================
 
 @api_router.post("/pipeline/ingest-all")
-async def ingest_all_sources(user: User = Depends(get_current_user)):
-    """Master ingestion from all 5 data sources with full pipeline processing"""
-    results = {
-        "pubmed": {"found": 0, "ingested": 0},
-        "pmc": {"found": 0, "ingested": 0},
-        "biorxiv": {"found": 0, "ingested": 0},
-        "medrxiv": {"found": 0, "ingested": 0},
-        "clinicaltrials": {"found": 0, "ingested": 0}
-    }
+async def ingest_all_sources(background_tasks: BackgroundTasks, user: User = Depends(get_current_user)):
+    """Launch background ingestion from all 5 data sources"""
+    global ingestion_status
     
-    # Medical research queries for comprehensive coverage
+    if ingestion_status["running"]:
+        return {"message": "Ingestion already running", "status": ingestion_status}
+    
     queries = [
         "cancer immunotherapy",
         "CRISPR gene therapy",
@@ -695,62 +774,22 @@ async def ingest_all_sources(user: User = Depends(get_current_user)):
         "machine learning diagnosis"
     ]
     
-    for query in queries:
-        # Layer 1: Fetch from all sources
-        try:
-            pubmed_papers = await fetch_pubmed_papers(query, 30)
-            results["pubmed"]["found"] += len(pubmed_papers)
-            for paper in pubmed_papers:
-                if await process_and_store_paper(paper):
-                    results["pubmed"]["ingested"] += 1
-        except Exception as e:
-            logger.error(f"PubMed error: {e}")
-        
-        try:
-            pmc_papers = await fetch_pmc_papers(query, 20)
-            results["pmc"]["found"] += len(pmc_papers)
-            for paper in pmc_papers:
-                if await process_and_store_paper(paper):
-                    results["pmc"]["ingested"] += 1
-        except Exception as e:
-            logger.error(f"PMC error: {e}")
-        
-        try:
-            biorxiv_papers = await fetch_biorxiv_papers(query, 20, "biorxiv")
-            results["biorxiv"]["found"] += len(biorxiv_papers)
-            for paper in biorxiv_papers:
-                if await process_and_store_paper(paper):
-                    results["biorxiv"]["ingested"] += 1
-        except Exception as e:
-            logger.error(f"bioRxiv error: {e}")
-        
-        try:
-            medrxiv_papers = await fetch_biorxiv_papers(query, 20, "medrxiv")
-            results["medrxiv"]["found"] += len(medrxiv_papers)
-            for paper in medrxiv_papers:
-                if await process_and_store_paper(paper):
-                    results["medrxiv"]["ingested"] += 1
-        except Exception as e:
-            logger.error(f"medRxiv error: {e}")
-        
-        try:
-            trials = await fetch_clinicaltrials(query, 15)
-            results["clinicaltrials"]["found"] += len(trials)
-            for trial in trials:
-                if await process_and_store_paper(trial):
-                    results["clinicaltrials"]["ingested"] += 1
-        except Exception as e:
-            logger.error(f"ClinicalTrials error: {e}")
-    
-    # Layer 4: Batch embed into vector DB
-    await embed_papers_batch()
-    
-    total_ingested = sum(r["ingested"] for r in results.values())
-    total_found = sum(r["found"] for r in results.values())
+    background_tasks.add_task(_run_background_ingestion, queries, 20)
     
     return {
-        "message": f"Pipeline complete: {total_ingested} papers ingested from {total_found} found",
-        "results": results,
+        "message": "Background ingestion started for all sources",
+        "queries": queries,
+        "status": "running"
+    }
+
+@api_router.get("/pipeline/status")
+async def get_pipeline_status(user: User = Depends(get_current_user)):
+    """Get current ingestion pipeline status"""
+    total_ingested = sum(r["ingested"] for r in ingestion_status.get("results", {}).values())
+    total_found = sum(r["found"] for r in ingestion_status.get("results", {}).values())
+    
+    return {
+        **ingestion_status,
         "total_ingested": total_ingested,
         "total_found": total_found
     }
@@ -921,6 +960,10 @@ async def ingest_papers(req: IngestRequest, user: User = Depends(get_current_use
         papers = await fetch_biorxiv_papers(req.query, req.max_results, "biorxiv")
     elif req.source == "medrxiv":
         papers = await fetch_biorxiv_papers(req.query, req.max_results, "medrxiv")
+    elif req.source == "pmc":
+        papers = await fetch_pmc_papers(req.query, req.max_results)
+    elif req.source == "clinicaltrials":
+        papers = await fetch_clinicaltrials(req.query, req.max_results)
     
     ingested = 0
     for paper_data in papers:
@@ -1270,11 +1313,7 @@ If no relevant papers are provided, use your general knowledge but note that the
     
     chat.with_model(provider, model)
     
-    # Get chat history
-    history = await db.chat_messages.find(
-        {"session_id": req.session_id, "user_id": user.user_id},
-        {"_id": 0}
-    ).sort("created_at", 1).to_list(20)
+    # Get chat history for context
     
     # Send message
     user_message = UserMessage(text=req.message)
@@ -2108,7 +2147,7 @@ async def run_alert(alert_id: str, user: User = Depends(get_current_user)):
     # Embed new papers
     await embed_papers_batch()
     
-    return {"message": f"Alert run complete", "new_matches": new_matches}
+    return {"message": "Alert run complete", "new_matches": new_matches}
 
 @api_router.get("/alerts/matches/unread")
 async def get_unread_matches(user: User = Depends(get_current_user)):
@@ -2148,31 +2187,59 @@ async def mark_matches_read(user: User = Depends(get_current_user)):
 # ====================== SPECIALIZED TOPICS INGESTION ======================
 
 @api_router.post("/pipeline/ingest-specialized")
-async def ingest_specialized_topics(user: User = Depends(get_current_user)):
-    """Ingest papers from specialized medical topics"""
-    results = {"topics_processed": 0, "total_ingested": 0, "by_topic": {}}
+async def ingest_specialized_topics(background_tasks: BackgroundTasks, user: User = Depends(get_current_user)):
+    """Launch background ingestion from specialized medical topics"""
+    global ingestion_status
     
-    for topic in SPECIALIZED_TOPICS[:15]:  # Process 15 topics
+    if ingestion_status["running"]:
+        return {"message": "Ingestion already running", "status": ingestion_status}
+    
+    # Use specialized topics as queries (PubMed only for focused results)
+    topics = SPECIALIZED_TOPICS[:15]
+    
+    async def _run_specialized():
+        global ingestion_status
+        ingestion_status.update({
+            "running": True,
+            "progress": 0,
+            "total_queries": len(topics),
+            "current_query": "",
+            "results": {"pubmed": {"found": 0, "ingested": 0}},
+            "started_at": datetime.now(timezone.utc).isoformat(),
+            "completed_at": None,
+            "error": None
+        })
         try:
-            papers = await fetch_pubmed_papers(topic, 25)
-            ingested = 0
-            for paper in papers:
-                if await process_and_store_paper(paper):
-                    ingested += 1
-            
-            results["by_topic"][topic] = {"found": len(papers), "ingested": ingested}
-            results["total_ingested"] += ingested
-            results["topics_processed"] += 1
+            for idx, topic in enumerate(topics):
+                ingestion_status["current_query"] = topic
+                ingestion_status["progress"] = idx
+                try:
+                    papers = await fetch_pubmed_papers(topic, 25)
+                    ingestion_status["results"]["pubmed"]["found"] += len(papers)
+                    for paper in papers:
+                        if await process_and_store_paper(paper):
+                            ingestion_status["results"]["pubmed"]["ingested"] += 1
+                    del papers
+                except Exception as e:
+                    logger.error(f"Topic ingestion error for '{topic}': {e}")
+                if idx % 3 == 0:
+                    gc.collect()
+                await asyncio.sleep(0.5)
+            await embed_papers_batch()
+            ingestion_status["progress"] = len(topics)
+            ingestion_status["completed_at"] = datetime.now(timezone.utc).isoformat()
         except Exception as e:
-            logger.error(f"Topic ingestion error for '{topic}': {e}")
-            results["by_topic"][topic] = {"error": str(e)}
+            ingestion_status["error"] = str(e)
+        finally:
+            ingestion_status["running"] = False
+            gc.collect()
     
-    # Embed new papers
-    await embed_papers_batch()
+    background_tasks.add_task(_run_specialized)
     
     return {
-        "message": f"Specialized ingestion complete: {results['total_ingested']} papers from {results['topics_processed']} topics",
-        "results": results
+        "message": f"Background specialized ingestion started ({len(topics)} topics)",
+        "topics": topics,
+        "status": "running"
     }
 
 @api_router.get("/topics/available")

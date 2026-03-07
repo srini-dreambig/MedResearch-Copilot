@@ -105,6 +105,7 @@ const Dashboard = () => {
   const [ingestResult, setIngestResult] = useState(null);
   const [ingestAllLoading, setIngestAllLoading] = useState(false);
   const [ingestAllResult, setIngestAllResult] = useState(null);
+  const [pipelineStatus, setPipelineStatus] = useState(null);
   
   // Trends state
   const [trendsOverview, setTrendsOverview] = useState(null);
@@ -424,26 +425,45 @@ const Dashboard = () => {
     }
   };
 
-  // Ingest all sources (5-layer pipeline)
+  // Ingest all sources (5-layer pipeline - background)
   const ingestAllSources = async () => {
     setIngestAllLoading(true);
     setIngestAllResult(null);
     try {
-      const response = await axios.post(`${API}/pipeline/ingest-all`, {}, { 
-        withCredentials: true,
-        timeout: 300000 // 5 min timeout for batch processing
-      });
-      setIngestAllResult(response.data);
-      loadPapers();
-      loadGraphStats();
-      loadTrendsOverview();
+      await axios.post(`${API}/pipeline/ingest-all`, {}, { withCredentials: true });
+      // Start polling for status
+      pollPipelineStatus();
     } catch (error) {
       console.error('Ingest all error:', error);
-      setIngestAllResult({ message: 'Pipeline error - partial data may have been ingested', results: {} });
-    } finally {
+      setIngestAllResult({ message: 'Failed to start pipeline' });
       setIngestAllLoading(false);
     }
   };
+
+  // Poll pipeline status
+  const pollPipelineStatus = useCallback(async () => {
+    try {
+      const response = await axios.get(`${API}/pipeline/status`, { withCredentials: true });
+      const status = response.data;
+      setPipelineStatus(status);
+      
+      if (status.running) {
+        setTimeout(pollPipelineStatus, 3000);
+      } else {
+        setIngestAllLoading(false);
+        setIngestAllResult({
+          message: status.error || `Pipeline complete: ${status.total_ingested} papers ingested`,
+          results: status.results,
+          total_ingested: status.total_ingested,
+          total_found: status.total_found
+        });
+        loadGraphStats();
+      }
+    } catch (error) {
+      console.error('Pipeline status error:', error);
+      setIngestAllLoading(false);
+    }
+  }, [loadGraphStats]);
 
   // Load alerts
   const loadAlerts = useCallback(async () => {
@@ -1425,7 +1445,20 @@ const Dashboard = () => {
                         <><Database className="w-3.5 h-3.5 mr-1" />Run Full Ingestion Pipeline</>
                       )}
                     </Button>
-                    {ingestAllResult && (
+                    {pipelineStatus?.running && (
+                      <div className="mt-3 p-3 rounded bg-card border border-primary/30">
+                        <div className="flex items-center gap-2 mb-2">
+                          <Loader2 className="w-3 h-3 animate-spin text-primary" />
+                          <span className="text-[10px] font-medium">Processing: {pipelineStatus.current_query}</span>
+                        </div>
+                        <Progress value={(pipelineStatus.progress / Math.max(pipelineStatus.total_queries, 1)) * 100} className="h-1.5 mb-2" />
+                        <div className="text-[9px] text-muted-foreground">
+                          {pipelineStatus.progress}/{pipelineStatus.total_queries} queries 
+                          {' | '}Ingested: {Object.values(pipelineStatus.results || {}).reduce((s, r) => s + (r.ingested || 0), 0)} papers
+                        </div>
+                      </div>
+                    )}
+                    {ingestAllResult && !pipelineStatus?.running && (
                       <div className="mt-3 p-2 rounded bg-card border border-border">
                         <div className="text-[10px] font-medium text-primary mb-1">{ingestAllResult.message}</div>
                         <div className="grid grid-cols-5 gap-1 text-[9px]">
