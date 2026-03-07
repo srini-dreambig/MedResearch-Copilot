@@ -33,7 +33,6 @@ import {
   Sun,
   Moon,
   ChevronRight,
-  ChevronLeft,
   ExternalLink,
   Bookmark,
   Loader2,
@@ -48,8 +47,19 @@ import {
   ArrowUpRight,
   Clock,
   PanelLeftClose,
-  PanelLeft
+  PanelLeft,
+  Network,
+  LineChart
 } from 'lucide-react';
+import KnowledgeGraphViz from '@/components/KnowledgeGraphViz';
+import { 
+  EntityBarChart, 
+  TimelineChart, 
+  SourcePieChart, 
+  EntityTypeChart,
+  TrendingLineChart,
+  RelationshipChart 
+} from '@/components/TrendCharts';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -924,52 +934,107 @@ const Dashboard = () => {
                     data-testid="graph-search-input"
                   />
                   <Button size="sm" className="h-8" onClick={queryGraph} disabled={graphLoading} data-testid="graph-search-btn">
-                    {graphLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <GitBranch className="w-3.5 h-3.5" />}
+                    {graphLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Network className="w-3.5 h-3.5" />}
                   </Button>
                 </div>
 
-                {graphData && (
-                  <div className="space-y-3">
-                    {graphData.entity && (
-                      <div className="p-3 rounded-lg border border-border bg-card">
-                        <div className="flex items-center gap-2 mb-1">
-                          <span className={`entity-badge ${getEntityColor(graphData.entity.entity_type)}`}>{graphData.entity.entity_type}</span>
-                          <span className="text-sm font-semibold">{graphData.entity.name}</span>
-                        </div>
-                        <div className="text-[9px] text-muted-foreground">Found in {graphData.entity.paper_ids?.length || 0} papers</div>
+                {graphData && (graphData.entity || graphData.relationships?.length > 0) ? (
+                  <div className="grid grid-cols-3 gap-3">
+                    {/* Interactive Graph Visualization */}
+                    <div className="col-span-2">
+                      <div className="flex items-center gap-2 mb-2">
+                        <Network className="w-3.5 h-3.5 text-primary" />
+                        <h3 className="text-[10px] font-semibold">Knowledge Graph</h3>
+                        <span className="text-[9px] text-muted-foreground ml-auto">Drag nodes to reposition. Scroll to zoom.</span>
                       </div>
-                    )}
+                      <KnowledgeGraphViz 
+                        data={graphData} 
+                        onNodeClick={(name) => setGraphEntity(name)}
+                        width={700}
+                        height={400}
+                      />
+                    </div>
 
-                    {graphData.relationships?.length > 0 && (
-                      <div>
-                        <h3 className="text-[10px] font-semibold mb-2">Relationships ({graphData.relationships.length})</h3>
-                        <div className="space-y-1">
-                          {graphData.relationships.map((rel, i) => (
-                            <div key={i} className="flex items-center gap-1.5 p-1.5 rounded bg-muted/30 text-[10px]">
-                              <span className={`entity-badge ${getEntityColor(rel.source_type)}`}>{rel.source_name}</span>
-                              <ChevronRight className="w-3 h-3 text-muted-foreground" />
-                              <span className="text-[9px] text-muted-foreground">{rel.relationship_type}</span>
-                              <ChevronRight className="w-3 h-3 text-muted-foreground" />
-                              <span className={`entity-badge ${getEntityColor(rel.target_type)}`}>{rel.target_name}</span>
-                              <span className="text-[8px] text-muted-foreground ml-auto">{rel.evidence_count || 1}</span>
-                            </div>
-                          ))}
+                    {/* Side Panel */}
+                    <div className="space-y-3">
+                      {/* Entity Info */}
+                      {graphData.entity && (
+                        <div className="p-3 rounded-lg border border-border bg-card">
+                          <div className="flex items-center gap-2 mb-1">
+                            <span className={`entity-badge ${getEntityColor(graphData.entity.entity_type)}`}>
+                              {graphData.entity.entity_type}
+                            </span>
+                            <span className="text-sm font-semibold">{graphData.entity.name}</span>
+                          </div>
+                          <div className="text-[9px] text-muted-foreground">
+                            Found in {graphData.entity.paper_ids?.length || 0} papers
+                          </div>
                         </div>
-                      </div>
-                    )}
+                      )}
 
-                    {graphData.connected_entities?.length > 0 && (
-                      <div>
-                        <h3 className="text-[10px] font-semibold mb-2">Connected ({graphData.connected_entities.length})</h3>
-                        <div className="flex flex-wrap gap-1">
-                          {graphData.connected_entities.map((ent, i) => (
-                            <button key={i} onClick={() => setGraphEntity(ent.name)} className={`entity-badge ${getEntityColor(ent.entity_type)} cursor-pointer hover:opacity-80`}>
-                              {ent.name}
-                            </button>
-                          ))}
+                      {/* Relationships List */}
+                      {graphData.relationships?.length > 0 && (
+                        <div className="p-3 rounded-lg border border-border bg-card">
+                          <h3 className="text-[10px] font-semibold mb-2">
+                            Relationships ({graphData.relationships.length})
+                          </h3>
+                          <div className="space-y-1 max-h-48 overflow-y-auto">
+                            {graphData.relationships.slice(0, 15).map((rel, i) => (
+                              <div key={i} className="flex items-center gap-1 p-1 rounded bg-muted/30 text-[9px]">
+                                <span className={`entity-badge ${getEntityColor(rel.source_type)}`}>
+                                  {rel.source_name?.substring(0, 8)}
+                                </span>
+                                <ChevronRight className="w-2.5 h-2.5 text-muted-foreground flex-shrink-0" />
+                                <span className="text-[8px] text-muted-foreground">{rel.relationship_type}</span>
+                                <ChevronRight className="w-2.5 h-2.5 text-muted-foreground flex-shrink-0" />
+                                <span className={`entity-badge ${getEntityColor(rel.target_type)}`}>
+                                  {rel.target_name?.substring(0, 8)}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
                         </div>
-                      </div>
-                    )}
+                      )}
+
+                      {/* Connected Entities */}
+                      {graphData.connected_entities?.length > 0 && (
+                        <div className="p-3 rounded-lg border border-border bg-card">
+                          <h3 className="text-[10px] font-semibold mb-2">
+                            Connected ({graphData.connected_entities.length})
+                          </h3>
+                          <div className="flex flex-wrap gap-1 max-h-32 overflow-y-auto">
+                            {graphData.connected_entities.map((ent, i) => (
+                              <button
+                                key={i}
+                                onClick={() => setGraphEntity(ent.name)}
+                                className={`entity-badge ${getEntityColor(ent.entity_type)} cursor-pointer hover:opacity-80`}
+                              >
+                                {ent.name}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="text-center py-12">
+                    <Network className="w-10 h-10 text-muted-foreground/30 mx-auto mb-3" />
+                    <h3 className="text-sm font-semibold mb-1">Explore the Knowledge Graph</h3>
+                    <p className="text-[10px] text-muted-foreground mb-4">
+                      Search for an entity to visualize its relationships with drugs, diseases, genes, and biomarkers.
+                    </p>
+                    <div className="flex flex-wrap gap-1.5 justify-center">
+                      {['pembrolizumab', 'melanoma', 'BRCA1', 'covid-19', 'cancer'].map((q, i) => (
+                        <button
+                          key={i}
+                          onClick={() => { setGraphEntity(q); queryGraph(); }}
+                          className="px-2 py-1 text-[9px] bg-muted rounded hover:bg-muted/80 transition-colors"
+                        >
+                          {q}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 )}
               </div>
@@ -1010,63 +1075,69 @@ const Dashboard = () => {
                       ))}
                     </div>
 
+                    {/* Charts Row */}
+                    <div className="grid grid-cols-3 gap-3">
+                      {/* Timeline Chart */}
+                      <div className="p-3 rounded-lg border border-border bg-card">
+                        <h3 className="text-[10px] font-semibold mb-2 flex items-center gap-1.5">
+                          <LineChart className="w-3.5 h-3.5 text-primary" />Publication Timeline
+                        </h3>
+                        <TimelineChart data={trendsOverview.papers_by_year} height={160} />
+                      </div>
+
+                      {/* Source Distribution */}
+                      <div className="p-3 rounded-lg border border-border bg-card">
+                        <h3 className="text-[10px] font-semibold mb-2 flex items-center gap-1.5">
+                          <BarChart3 className="w-3.5 h-3.5 text-blue-500" />Source Distribution
+                        </h3>
+                        <SourcePieChart data={trendsOverview.papers_by_source} height={160} />
+                      </div>
+
+                      {/* Entity Type Distribution */}
+                      <div className="p-3 rounded-lg border border-border bg-card">
+                        <h3 className="text-[10px] font-semibold mb-2 flex items-center gap-1.5">
+                          <Activity className="w-3.5 h-3.5 text-purple-500" />Entity Types
+                        </h3>
+                        <EntityTypeChart data={trendsOverview.entities_by_type} height={160} />
+                      </div>
+                    </div>
+
                     {/* Trending Topics */}
                     {trendsOverview.trending_topics?.length > 0 && (
                       <div className="p-3 rounded-lg border border-border bg-card">
                         <h3 className="text-[10px] font-semibold mb-2 flex items-center gap-1.5">
                           <TrendingUp className="w-3.5 h-3.5 text-primary" />Trending Topics
                         </h3>
-                        <div className="flex flex-wrap gap-1">
-                          {trendsOverview.trending_topics.slice(0, 15).map((topic, i) => (
-                            <div key={i} className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] border ${getEntityColor(topic.type)}`}>
-                              <span className="font-medium">{topic.name}</span>
-                              <span className="text-[8px] opacity-70">{topic.count}</span>
-                            </div>
-                          ))}
+                        <div className="grid grid-cols-2 gap-3">
+                          <div className="flex flex-wrap gap-1 content-start">
+                            {trendsOverview.trending_topics.slice(0, 12).map((topic, i) => (
+                              <div key={i} className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] border ${getEntityColor(topic.type)}`}>
+                                <span className="font-medium">{topic.name}</span>
+                                <span className="text-[8px] opacity-70">{topic.count}</span>
+                              </div>
+                            ))}
+                          </div>
+                          <TrendingLineChart data={trendsOverview.trending_topics} height={120} />
                         </div>
                       </div>
                     )}
 
-                    {/* Two Columns */}
+                    {/* Two Columns - Charts */}
                     <div className="grid grid-cols-2 gap-3">
-                      {/* Most Cited */}
+                      {/* Most Cited Entities - Bar Chart */}
                       <div className="p-3 rounded-lg border border-border bg-card">
                         <h3 className="text-[10px] font-semibold mb-2 flex items-center gap-1.5">
                           <BarChart3 className="w-3.5 h-3.5 text-primary" />Most Cited Entities
                         </h3>
-                        <div className="space-y-1.5">
-                          {trendsOverview.top_entities?.slice(0, 8).map((entity, i) => (
-                            <div key={i} className="flex items-center gap-2">
-                              <span className="text-[9px] text-muted-foreground w-3">{i + 1}</span>
-                              <div className="flex-1">
-                                <div className="flex items-center justify-between mb-0.5">
-                                  <span className={`entity-badge ${getEntityColor(entity.entity_type)}`}>{entity.name}</span>
-                                  <span className="text-[8px] text-muted-foreground">{entity.paper_count}</span>
-                                </div>
-                                <Progress value={(entity.paper_count / (trendsOverview.top_entities[0]?.paper_count || 1)) * 100} className="h-1" />
-                              </div>
-                            </div>
-                          ))}
-                        </div>
+                        <EntityBarChart data={trendsOverview.top_entities} height={200} />
                       </div>
 
-                      {/* Hot Relationships */}
+                      {/* Hot Relationships - Chart */}
                       <div className="p-3 rounded-lg border border-border bg-card">
                         <h3 className="text-[10px] font-semibold mb-2 flex items-center gap-1.5">
-                          <Flame className="w-3.5 h-3.5 text-orange-500" />Hot Relationships
+                          <Flame className="w-3.5 h-3.5 text-orange-500" />Relationship Strength
                         </h3>
-                        <div className="space-y-1">
-                          {trendsOverview.hot_relationships?.slice(0, 6).map((rel, i) => (
-                            <div key={i} className="flex items-center gap-1 p-1 rounded bg-muted/30 text-[9px]">
-                              <span className={`entity-badge ${getEntityColor(rel.source_type)}`}>{rel.source_name}</span>
-                              <ArrowUpRight className="w-2.5 h-2.5 text-muted-foreground" />
-                              <span className="text-muted-foreground text-[8px]">{rel.relationship_type}</span>
-                              <ArrowUpRight className="w-2.5 h-2.5 text-muted-foreground" />
-                              <span className={`entity-badge ${getEntityColor(rel.target_type)}`}>{rel.target_name}</span>
-                              <Badge variant="secondary" className="ml-auto text-[8px] h-4 px-1">{rel.evidence_count || 1}</Badge>
-                            </div>
-                          ))}
-                        </div>
+                        <RelationshipChart data={trendsOverview.hot_relationships} height={200} />
                       </div>
                     </div>
 
@@ -1114,21 +1185,6 @@ const Dashboard = () => {
                         </div>
                       )}
                     </div>
-
-                    {/* Papers by Source */}
-                    {trendsOverview.papers_by_source && Object.keys(trendsOverview.papers_by_source).length > 0 && (
-                      <div className="p-3 rounded-lg border border-border bg-card">
-                        <h3 className="text-[10px] font-semibold mb-2">Papers by Source</h3>
-                        <div className="flex gap-3">
-                          {Object.entries(trendsOverview.papers_by_source).map(([source, count], i) => (
-                            <div key={i} className="flex-1 text-center p-2 rounded bg-muted/30">
-                              <div className="text-xl font-bold text-primary">{count}</div>
-                              <div className="text-[9px] text-muted-foreground capitalize">{source}</div>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
                   </div>
                 ) : (
                   <div className="text-center py-12">
