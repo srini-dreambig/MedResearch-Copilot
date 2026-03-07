@@ -12,9 +12,15 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Badge } from '@/components/ui/badge';
 import { Progress } from '@/components/ui/progress';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from '@/components/ui/tooltip';
 import {
   Microscope,
   MessageSquare,
@@ -27,6 +33,7 @@ import {
   Sun,
   Moon,
   ChevronRight,
+  ChevronLeft,
   ExternalLink,
   Bookmark,
   Loader2,
@@ -39,7 +46,9 @@ import {
   Flame,
   Activity,
   ArrowUpRight,
-  Clock
+  Clock,
+  PanelLeftClose,
+  PanelLeft
 } from 'lucide-react';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
@@ -48,6 +57,9 @@ const API = `${BACKEND_URL}/api`;
 const Dashboard = () => {
   const { user, logout, updatePreferences } = useAuth();
   const { theme, toggleTheme } = useTheme();
+  
+  // Sidebar state
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   
   // State
   const [activeTab, setActiveTab] = useState('chat');
@@ -87,7 +99,6 @@ const Dashboard = () => {
   const [emergingResearch, setEmergingResearch] = useState(null);
   const [trendsLoading, setTrendsLoading] = useState(false);
   const [selectedTrendType, setSelectedTrendType] = useState('drugs');
-  const [entityTrends, setEntityTrends] = useState(null);
   
   const messagesEndRef = useRef(null);
 
@@ -106,6 +117,15 @@ const Dashboard = () => {
       { value: 'gemini-3-pro', label: 'Gemini 3 Pro' }
     ]
   };
+
+  const navItems = [
+    { id: 'chat', icon: MessageSquare, label: 'Research Chat' },
+    { id: 'search', icon: Search, label: 'Semantic Search' },
+    { id: 'library', icon: BookOpen, label: 'Paper Library' },
+    { id: 'graph', icon: GitBranch, label: 'Knowledge Graph' },
+    { id: 'trends', icon: TrendingUp, label: 'Research Trends' },
+    { id: 'ingest', icon: Database, label: 'Ingest Papers' }
+  ];
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -166,16 +186,6 @@ const Dashboard = () => {
       console.error('Load trends error:', error);
     } finally {
       setTrendsLoading(false);
-    }
-  }, []);
-
-  // Load entity trends
-  const loadEntityTrends = useCallback(async (entityType) => {
-    try {
-      const response = await axios.get(`${API}/trends/entity/${entityType}`, { withCredentials: true });
-      setEntityTrends(response.data);
-    } catch (error) {
-      console.error('Load entity trends error:', error);
     }
   }, []);
 
@@ -284,7 +294,6 @@ const Dashboard = () => {
       }
     } catch (error) {
       console.error('Chat error:', error);
-      // Fallback to non-streaming
       try {
         const response = await axios.post(`${API}/chat/message`, {
           message: messageText,
@@ -419,6 +428,13 @@ const Dashboard = () => {
     }
   };
 
+  // Handle nav click
+  const handleNavClick = (id) => {
+    setActiveTab(id);
+    if (id === 'library') loadPapers();
+    if (id === 'trends') loadTrendsOverview();
+  };
+
   // Entity type colors
   const getEntityColor = (type) => {
     const colors = {
@@ -432,393 +448,392 @@ const Dashboard = () => {
   };
 
   return (
-    <div className="flex h-screen bg-background" data-testid="dashboard">
-      {/* Sidebar */}
-      <aside className="w-52 border-r border-border flex flex-col bg-card/50">
-        {/* Logo */}
-        <div className="h-12 px-3 flex items-center gap-2 border-b border-border">
-          <Microscope className="w-4 h-4 text-primary" />
-          <span className="text-xs font-semibold">MedResearch Copilot</span>
-        </div>
-
-        {/* New Chat */}
-        <div className="p-2">
-          <Button
-            variant="outline"
-            size="sm"
-            className="w-full h-8 text-xs justify-start"
-            onClick={createNewSession}
-            data-testid="new-chat-btn"
-          >
-            <Plus className="w-3 h-3 mr-2" />
-            New Chat
-          </Button>
-        </div>
-
-        {/* Navigation */}
-        <nav className="flex-1 px-2 py-1 space-y-0.5 overflow-y-auto">
-          <div className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider px-2 py-1">
-            Features
+    <TooltipProvider>
+      <div className="flex h-screen bg-background" data-testid="dashboard">
+        {/* Sidebar */}
+        <aside className={`${sidebarCollapsed ? 'w-14' : 'w-48'} border-r border-border flex flex-col bg-card/50 transition-all duration-200`}>
+          {/* Logo */}
+          <div className="h-11 px-3 flex items-center gap-2 border-b border-border">
+            <Microscope className="w-4 h-4 text-primary flex-shrink-0" />
+            {!sidebarCollapsed && <span className="text-xs font-semibold truncate">MedResearch Copilot</span>}
           </div>
-          {[
-            { id: 'chat', icon: MessageSquare, label: 'Research Chat' },
-            { id: 'search', icon: Search, label: 'Semantic Search' },
-            { id: 'library', icon: BookOpen, label: 'Paper Library' },
-            { id: 'graph', icon: GitBranch, label: 'Knowledge Graph' },
-            { id: 'trends', icon: TrendingUp, label: 'Research Trends' },
-            { id: 'ingest', icon: Database, label: 'Ingest Papers' }
-          ].map((item) => (
-            <button
-              key={item.id}
-              onClick={() => {
-                setActiveTab(item.id);
-                if (item.id === 'library') loadPapers();
-                if (item.id === 'trends') loadTrendsOverview();
-              }}
-              className={`w-full flex items-center gap-2 px-2 py-1.5 rounded text-xs transition-colors ${
-                activeTab === item.id
-                  ? 'bg-primary/10 text-primary'
-                  : 'text-muted-foreground hover:bg-muted hover:text-foreground'
-              }`}
-              data-testid={`nav-${item.id}`}
-            >
-              <item.icon className="w-3.5 h-3.5" />
-              {item.label}
-            </button>
-          ))}
 
-          {/* Recent Sessions */}
-          {chatSessions.length > 0 && (
-            <>
-              <div className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider px-2 py-1 mt-3">
-                Recent Chats
-              </div>
-              {chatSessions.slice(0, 5).map((session) => (
-                <div
-                  key={session._id}
-                  className="group flex items-center gap-1 px-2 py-1 rounded text-xs hover:bg-muted cursor-pointer"
-                  onClick={() => loadChatHistory(session._id)}
-                >
-                  <MessageSquare className="w-3 h-3 text-muted-foreground flex-shrink-0" />
-                  <span className="truncate flex-1 text-muted-foreground">
-                    {session.last_message?.substring(0, 20)}...
-                  </span>
-                  <button
-                    onClick={(e) => { e.stopPropagation(); deleteSession(session._id); }}
-                    className="opacity-0 group-hover:opacity-100 p-0.5 hover:bg-destructive/20 rounded"
+          {/* Toggle & New Chat */}
+          <div className="p-1.5 flex items-center gap-1">
+            <Button
+              variant="ghost"
+              size="icon"
+              className="w-7 h-7 flex-shrink-0"
+              onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
+              data-testid="sidebar-toggle"
+            >
+              {sidebarCollapsed ? <PanelLeft className="w-3.5 h-3.5" /> : <PanelLeftClose className="w-3.5 h-3.5" />}
+            </Button>
+            {!sidebarCollapsed && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="flex-1 h-7 text-[10px] justify-start"
+                onClick={createNewSession}
+                data-testid="new-chat-btn"
+              >
+                <Plus className="w-3 h-3 mr-1" />
+                New Chat
+              </Button>
+            )}
+            {sidebarCollapsed && (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="outline"
+                    size="icon"
+                    className="w-7 h-7"
+                    onClick={createNewSession}
                   >
-                    <Trash2 className="w-3 h-3 text-destructive" />
-                  </button>
+                    <Plus className="w-3 h-3" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side="right">New Chat</TooltipContent>
+              </Tooltip>
+            )}
+          </div>
+
+          {/* Navigation */}
+          <nav className="flex-1 px-1.5 py-1 space-y-0.5 overflow-y-auto">
+            {!sidebarCollapsed && (
+              <div className="text-[9px] font-medium text-muted-foreground uppercase tracking-wider px-2 py-1">
+                Features
+              </div>
+            )}
+            {navItems.map((item) => (
+              sidebarCollapsed ? (
+                <Tooltip key={item.id}>
+                  <TooltipTrigger asChild>
+                    <button
+                      onClick={() => handleNavClick(item.id)}
+                      className={`w-full flex items-center justify-center p-2 rounded text-xs transition-colors ${
+                        activeTab === item.id
+                          ? 'bg-primary/10 text-primary'
+                          : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                      }`}
+                      data-testid={`nav-${item.id}`}
+                    >
+                      <item.icon className="w-4 h-4" />
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent side="right">{item.label}</TooltipContent>
+                </Tooltip>
+              ) : (
+                <button
+                  key={item.id}
+                  onClick={() => handleNavClick(item.id)}
+                  className={`w-full flex items-center gap-2 px-2 py-1.5 rounded text-[11px] transition-colors ${
+                    activeTab === item.id
+                      ? 'bg-primary/10 text-primary'
+                      : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                  }`}
+                  data-testid={`nav-${item.id}`}
+                >
+                  <item.icon className="w-3.5 h-3.5 flex-shrink-0" />
+                  <span className="truncate">{item.label}</span>
+                </button>
+              )
+            ))}
+
+            {/* Recent Sessions */}
+            {!sidebarCollapsed && chatSessions.length > 0 && (
+              <>
+                <div className="text-[9px] font-medium text-muted-foreground uppercase tracking-wider px-2 py-1 mt-2">
+                  Recent
                 </div>
-              ))}
-            </>
-          )}
-        </nav>
-
-        {/* User Section */}
-        <div className="p-2 border-t border-border">
-          <div className="flex items-center gap-2 px-2 py-1">
-            <div className="w-6 h-6 rounded-full bg-primary/20 flex items-center justify-center text-[10px] font-medium text-primary">
-              {user?.name?.charAt(0) || 'U'}
-            </div>
-            <div className="flex-1 min-w-0">
-              <div className="text-xs font-medium truncate">{user?.name}</div>
-              <div className="text-[10px] text-muted-foreground truncate">{user?.email}</div>
-            </div>
-          </div>
-          <div className="flex items-center gap-1 mt-2 px-2">
-            <Button
-              variant="ghost"
-              size="icon"
-              className="w-7 h-7"
-              onClick={toggleTheme}
-              data-testid="theme-toggle-sidebar"
-            >
-              {theme === 'dark' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="w-7 h-7"
-              onClick={logout}
-              data-testid="logout-btn"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-            </Button>
-          </div>
-        </div>
-      </aside>
-
-      {/* Main Content */}
-      <main className="flex-1 flex flex-col overflow-hidden">
-        {/* Header */}
-        <header className="h-12 px-4 flex items-center justify-between border-b border-border bg-card/30">
-          <div className="flex items-center gap-3">
-            <Tabs value={activeTab} onValueChange={(v) => {
-              setActiveTab(v);
-              if (v === 'library') loadPapers();
-              if (v === 'trends') loadTrendsOverview();
-            }}>
-              <TabsList className="h-8">
-                <TabsTrigger value="chat" className="text-xs h-7 px-2">Chat</TabsTrigger>
-                <TabsTrigger value="search" className="text-xs h-7 px-2">Search</TabsTrigger>
-                <TabsTrigger value="library" className="text-xs h-7 px-2">Library</TabsTrigger>
-                <TabsTrigger value="graph" className="text-xs h-7 px-2">Graph</TabsTrigger>
-                <TabsTrigger value="trends" className="text-xs h-7 px-2">Trends</TabsTrigger>
-              </TabsList>
-            </Tabs>
-          </div>
-
-          {/* Model Selector */}
-          <div className="flex items-center gap-2">
-            <Select
-              value={selectedProvider}
-              onValueChange={(value) => {
-                setSelectedProvider(value);
-                setSelectedModel(models[value][0].value);
-              }}
-            >
-              <SelectTrigger className="h-7 w-24 text-xs" data-testid="provider-select">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="openai" className="text-xs">OpenAI</SelectItem>
-                <SelectItem value="anthropic" className="text-xs">Anthropic</SelectItem>
-                <SelectItem value="gemini" className="text-xs">Gemini</SelectItem>
-              </SelectContent>
-            </Select>
-            <Select
-              value={selectedModel}
-              onValueChange={(value) => handleModelChange(selectedProvider, value)}
-            >
-              <SelectTrigger className="h-7 w-32 text-xs" data-testid="model-select">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {models[selectedProvider]?.map((model) => (
-                  <SelectItem key={model.value} value={model.value} className="text-xs">
-                    {model.label}
-                  </SelectItem>
+                {chatSessions.slice(0, 4).map((session) => (
+                  <div
+                    key={session._id}
+                    className="group flex items-center gap-1 px-2 py-1 rounded text-[10px] hover:bg-muted cursor-pointer"
+                    onClick={() => loadChatHistory(session._id)}
+                  >
+                    <MessageSquare className="w-3 h-3 text-muted-foreground flex-shrink-0" />
+                    <span className="truncate flex-1 text-muted-foreground">
+                      {session.last_message?.substring(0, 18)}...
+                    </span>
+                    <button
+                      onClick={(e) => { e.stopPropagation(); deleteSession(session._id); }}
+                      className="opacity-0 group-hover:opacity-100 p-0.5 hover:bg-destructive/20 rounded"
+                    >
+                      <Trash2 className="w-2.5 h-2.5 text-destructive" />
+                    </button>
+                  </div>
                 ))}
-              </SelectContent>
-            </Select>
-          </div>
-        </header>
+              </>
+            )}
+          </nav>
 
-        {/* Content Area */}
-        <div className="flex-1 overflow-hidden">
-          {/* Chat Tab */}
-          {activeTab === 'chat' && (
-            <div className="h-full flex">
-              {/* Messages */}
-              <div className="flex-1 flex flex-col">
-                <ScrollArea className="flex-1 p-4">
-                  {messages.length === 0 && !streamingContent ? (
-                    <div className="h-full flex items-center justify-center" data-testid="chat-empty">
-                      <div className="text-center max-w-sm">
-                        <Microscope className="w-10 h-10 text-primary/30 mx-auto mb-3" />
-                        <h2 className="text-sm font-semibold mb-1">Start a Research Conversation</h2>
-                        <p className="text-xs text-muted-foreground">
-                          Ask questions about medical research, drug mechanisms, disease pathways, or clinical outcomes.
-                        </p>
-                        <div className="mt-4 flex flex-wrap gap-1.5 justify-center">
-                          {[
-                            'Biomarkers for pembrolizumab response',
-                            'KRAS mutations in lung cancer',
-                            'COVID-19 vaccine efficacy'
-                          ].map((q, i) => (
-                            <button
-                              key={i}
-                              onClick={() => setChatInput(q)}
-                              className="px-2 py-1 text-[10px] bg-muted rounded hover:bg-muted/80 transition-colors"
-                            >
-                              {q}
-                            </button>
-                          ))}
+          {/* User Section */}
+          <div className="p-1.5 border-t border-border">
+            {!sidebarCollapsed ? (
+              <>
+                <div className="flex items-center gap-2 px-2 py-1">
+                  <div className="w-6 h-6 rounded-full bg-primary/20 flex items-center justify-center text-[10px] font-medium text-primary flex-shrink-0">
+                    {user?.name?.charAt(0) || 'U'}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="text-[10px] font-medium truncate">{user?.name}</div>
+                    <div className="text-[9px] text-muted-foreground truncate">{user?.email}</div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1 mt-1 px-2">
+                  <Button variant="ghost" size="icon" className="w-6 h-6" onClick={toggleTheme} data-testid="theme-toggle-sidebar">
+                    {theme === 'dark' ? <Sun className="w-3 h-3" /> : <Moon className="w-3 h-3" />}
+                  </Button>
+                  <Button variant="ghost" size="icon" className="w-6 h-6" onClick={logout} data-testid="logout-btn">
+                    <LogOut className="w-3 h-3" />
+                  </Button>
+                </div>
+              </>
+            ) : (
+              <div className="flex flex-col items-center gap-1">
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <div className="w-7 h-7 rounded-full bg-primary/20 flex items-center justify-center text-[10px] font-medium text-primary">
+                      {user?.name?.charAt(0) || 'U'}
+                    </div>
+                  </TooltipTrigger>
+                  <TooltipContent side="right">{user?.name}</TooltipContent>
+                </Tooltip>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button variant="ghost" size="icon" className="w-7 h-7" onClick={toggleTheme}>
+                      {theme === 'dark' ? <Sun className="w-3 h-3" /> : <Moon className="w-3 h-3" />}
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent side="right">Toggle theme</TooltipContent>
+                </Tooltip>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button variant="ghost" size="icon" className="w-7 h-7" onClick={logout}>
+                      <LogOut className="w-3 h-3" />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent side="right">Logout</TooltipContent>
+                </Tooltip>
+              </div>
+            )}
+          </div>
+        </aside>
+
+        {/* Main Content */}
+        <main className="flex-1 flex flex-col overflow-hidden">
+          {/* Header */}
+          <header className="h-11 px-4 flex items-center justify-between border-b border-border bg-card/30">
+            <h1 className="text-xs font-semibold text-foreground">
+              {navItems.find(n => n.id === activeTab)?.label}
+            </h1>
+
+            {/* Model Selector */}
+            <div className="flex items-center gap-2">
+              <Select
+                value={selectedProvider}
+                onValueChange={(value) => {
+                  setSelectedProvider(value);
+                  setSelectedModel(models[value][0].value);
+                }}
+              >
+                <SelectTrigger className="h-7 w-24 text-[10px]" data-testid="provider-select">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="openai" className="text-[10px]">OpenAI</SelectItem>
+                  <SelectItem value="anthropic" className="text-[10px]">Anthropic</SelectItem>
+                  <SelectItem value="gemini" className="text-[10px]">Gemini</SelectItem>
+                </SelectContent>
+              </Select>
+              <Select
+                value={selectedModel}
+                onValueChange={(value) => handleModelChange(selectedProvider, value)}
+              >
+                <SelectTrigger className="h-7 w-28 text-[10px]" data-testid="model-select">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {models[selectedProvider]?.map((model) => (
+                    <SelectItem key={model.value} value={model.value} className="text-[10px]">
+                      {model.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </header>
+
+          {/* Content Area */}
+          <div className="flex-1 overflow-hidden">
+            {/* Chat Tab */}
+            {activeTab === 'chat' && (
+              <div className="h-full flex">
+                <div className="flex-1 flex flex-col">
+                  <ScrollArea className="flex-1 px-4 py-3">
+                    {messages.length === 0 && !streamingContent ? (
+                      <div className="h-full flex items-center justify-center" data-testid="chat-empty">
+                        <div className="text-center max-w-md">
+                          <Microscope className="w-8 h-8 text-primary/30 mx-auto mb-2" />
+                          <h2 className="text-sm font-semibold mb-1">Start a Research Conversation</h2>
+                          <p className="text-[10px] text-muted-foreground">
+                            Ask questions about medical research, drug mechanisms, disease pathways, or clinical outcomes.
+                          </p>
+                          <div className="mt-3 flex flex-wrap gap-1 justify-center">
+                            {[
+                              'Biomarkers for pembrolizumab response',
+                              'KRAS mutations in lung cancer',
+                              'COVID-19 vaccine efficacy'
+                            ].map((q, i) => (
+                              <button
+                                key={i}
+                                onClick={() => setChatInput(q)}
+                                className="px-2 py-1 text-[9px] bg-muted rounded hover:bg-muted/80 transition-colors"
+                              >
+                                {q}
+                              </button>
+                            ))}
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  ) : (
-                    <div className="space-y-3 max-w-3xl mx-auto pb-4">
-                      {messages.map((msg, i) => (
-                        <div
-                          key={i}
-                          className={`animate-fadeIn ${msg.role === 'user' ? 'ml-8' : 'mr-8'}`}
-                          data-testid={`message-${i}`}
-                        >
-                          <div className={`p-3 rounded-lg ${
-                            msg.role === 'user' ? 'message-user' : 'message-assistant'
-                          }`}>
-                            <div className="text-xs whitespace-pre-wrap">{msg.content}</div>
-                            {msg.citations?.length > 0 && (
-                              <div className="mt-2 pt-2 border-t border-border/50">
-                                <div className="text-[10px] text-muted-foreground mb-1">Citations:</div>
-                                <div className="flex flex-wrap gap-1">
-                                  {msg.citations.map((cite, j) => (
-                                    <a
-                                      key={j}
-                                      href={cite.url}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      className="citation-link"
-                                      title={cite.title}
-                                    >
-                                      {j + 1}
-                                    </a>
-                                  ))}
+                    ) : (
+                      <div className="space-y-3 max-w-4xl pb-4">
+                        {messages.map((msg, i) => (
+                          <div
+                            key={i}
+                            className={`animate-fadeIn ${msg.role === 'user' ? 'ml-12' : 'mr-12'}`}
+                            data-testid={`message-${i}`}
+                          >
+                            <div className={`p-3 rounded-lg ${
+                              msg.role === 'user' ? 'message-user' : 'message-assistant'
+                            }`}>
+                              <div className="text-[11px] whitespace-pre-wrap">{msg.content}</div>
+                              {msg.citations?.length > 0 && (
+                                <div className="mt-2 pt-2 border-t border-border/50">
+                                  <div className="text-[9px] text-muted-foreground mb-1">Citations:</div>
+                                  <div className="flex flex-wrap gap-1">
+                                    {msg.citations.map((cite, j) => (
+                                      <a
+                                        key={j}
+                                        href={cite.url}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="citation-link"
+                                        title={cite.title}
+                                      >
+                                        {j + 1}
+                                      </a>
+                                    ))}
+                                  </div>
                                 </div>
-                              </div>
-                            )}
-                            {msg.model_used && (
-                              <div className="mt-1 text-[10px] text-muted-foreground">
-                                {msg.model_used}
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                      ))}
-                      {/* Streaming content */}
-                      {streamingContent && (
-                        <div className="mr-8 animate-fadeIn">
-                          <div className="p-3 rounded-lg message-assistant">
-                            <div className="text-xs whitespace-pre-wrap">{streamingContent}</div>
-                            <span className="inline-block w-1.5 h-4 bg-primary/60 animate-pulse ml-0.5" />
-                          </div>
-                        </div>
-                      )}
-                      {loading && !streamingContent && (
-                        <div className="mr-8 animate-fadeIn">
-                          <div className="p-3 rounded-lg message-assistant">
-                            <div className="loading-dots">
-                              <span></span>
-                              <span></span>
-                              <span></span>
+                              )}
+                              {msg.model_used && (
+                                <div className="mt-1 text-[9px] text-muted-foreground">{msg.model_used}</div>
+                              )}
                             </div>
                           </div>
-                        </div>
-                      )}
-                      <div ref={messagesEndRef} />
-                    </div>
-                  )}
-                </ScrollArea>
-
-                {/* Chat Input */}
-                <div className="p-3 border-t border-border bg-card/30">
-                  <div className="max-w-3xl mx-auto flex gap-2">
-                    <Input
-                      value={chatInput}
-                      onChange={(e) => setChatInput(e.target.value)}
-                      onKeyDown={(e) => e.key === 'Enter' && !e.shiftKey && sendMessage()}
-                      placeholder="Ask about medical research..."
-                      className="h-9 text-xs"
-                      disabled={loading}
-                      data-testid="chat-input"
-                    />
-                    <Button
-                      size="sm"
-                      className="h-9 px-3"
-                      onClick={sendMessage}
-                      disabled={loading || !chatInput.trim()}
-                      data-testid="send-btn"
-                    >
-                      <Send className="w-3.5 h-3.5" />
-                    </Button>
-                  </div>
-                </div>
-              </div>
-
-              {/* Citations Panel */}
-              {messages.some(m => m.citations?.length > 0) && (
-                <div className="w-64 border-l border-border bg-muted/20 p-3 overflow-y-auto">
-                  <h3 className="text-xs font-semibold mb-2">Referenced Papers</h3>
-                  <div className="space-y-2">
-                    {messages
-                      .filter(m => m.citations?.length > 0)
-                      .flatMap(m => m.citations)
-                      .filter((cite, i, arr) => arr.findIndex(c => c.paper_id === cite.paper_id) === i)
-                      .slice(0, 10)
-                      .map((cite, i) => (
-                        <div key={i} className="p-2 rounded bg-card border border-border">
-                          <div className="text-[10px] font-medium line-clamp-2">{cite.title}</div>
-                          <div className="text-[9px] text-muted-foreground mt-0.5">
-                            {cite.authors?.slice(0, 2).join(', ')}
+                        ))}
+                        {streamingContent && (
+                          <div className="mr-12 animate-fadeIn">
+                            <div className="p-3 rounded-lg message-assistant">
+                              <div className="text-[11px] whitespace-pre-wrap">{streamingContent}</div>
+                              <span className="inline-block w-1 h-3 bg-primary/60 animate-pulse ml-0.5" />
+                            </div>
                           </div>
-                          <a
-                            href={cite.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 text-[9px] text-primary mt-1"
-                          >
-                            View <ExternalLink className="w-2.5 h-2.5" />
-                          </a>
-                        </div>
-                      ))}
+                        )}
+                        {loading && !streamingContent && (
+                          <div className="mr-12 animate-fadeIn">
+                            <div className="p-3 rounded-lg message-assistant">
+                              <div className="loading-dots"><span></span><span></span><span></span></div>
+                            </div>
+                          </div>
+                        )}
+                        <div ref={messagesEndRef} />
+                      </div>
+                    )}
+                  </ScrollArea>
+
+                  <div className="px-4 py-3 border-t border-border bg-card/30">
+                    <div className="max-w-4xl flex gap-2">
+                      <Input
+                        value={chatInput}
+                        onChange={(e) => setChatInput(e.target.value)}
+                        onKeyDown={(e) => e.key === 'Enter' && !e.shiftKey && sendMessage()}
+                        placeholder="Ask about medical research..."
+                        className="h-8 text-[11px]"
+                        disabled={loading}
+                        data-testid="chat-input"
+                      />
+                      <Button size="sm" className="h-8 px-3" onClick={sendMessage} disabled={loading || !chatInput.trim()} data-testid="send-btn">
+                        <Send className="w-3.5 h-3.5" />
+                      </Button>
+                    </div>
                   </div>
                 </div>
-              )}
-            </div>
-          )}
 
-          {/* Search Tab */}
-          {activeTab === 'search' && (
-            <div className="h-full p-4 overflow-y-auto" data-testid="search-tab">
-              <div className="max-w-3xl mx-auto">
-                <h2 className="text-sm font-semibold mb-3">Semantic Search</h2>
-                <div className="flex gap-2 mb-4">
+                {messages.some(m => m.citations?.length > 0) && (
+                  <div className="w-56 border-l border-border bg-muted/20 p-3 overflow-y-auto">
+                    <h3 className="text-[10px] font-semibold mb-2">Referenced Papers</h3>
+                    <div className="space-y-2">
+                      {messages
+                        .filter(m => m.citations?.length > 0)
+                        .flatMap(m => m.citations)
+                        .filter((cite, i, arr) => arr.findIndex(c => c.paper_id === cite.paper_id) === i)
+                        .slice(0, 8)
+                        .map((cite, i) => (
+                          <div key={i} className="p-2 rounded bg-card border border-border">
+                            <div className="text-[9px] font-medium line-clamp-2">{cite.title}</div>
+                            <div className="text-[8px] text-muted-foreground mt-0.5">{cite.authors?.slice(0, 2).join(', ')}</div>
+                            <a href={cite.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[8px] text-primary mt-1">
+                              View <ExternalLink className="w-2 h-2" />
+                            </a>
+                          </div>
+                        ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Search Tab */}
+            {activeTab === 'search' && (
+              <div className="h-full px-4 py-3 overflow-y-auto" data-testid="search-tab">
+                <div className="flex gap-2 mb-3">
                   <Input
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     onKeyDown={(e) => e.key === 'Enter' && performSearch()}
                     placeholder="Search papers with natural language..."
-                    className="h-9 text-xs"
+                    className="h-8 text-[11px]"
                     data-testid="search-input"
                   />
-                  <Button
-                    size="sm"
-                    className="h-9"
-                    onClick={performSearch}
-                    disabled={searchLoading}
-                    data-testid="search-btn"
-                  >
+                  <Button size="sm" className="h-8" onClick={performSearch} disabled={searchLoading} data-testid="search-btn">
                     {searchLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
                   </Button>
                 </div>
 
                 {searchResults.length > 0 && (
                   <div className="space-y-2">
-                    <div className="text-xs text-muted-foreground mb-2">
-                      {searchResults.length} results found
-                    </div>
+                    <div className="text-[10px] text-muted-foreground mb-2">{searchResults.length} results</div>
                     {searchResults.map((paper, i) => (
                       <div key={i} className="paper-card" data-testid={`search-result-${i}`}>
                         <div className="flex items-start justify-between gap-2">
                           <div className="flex-1 min-w-0">
-                            <h3 className="text-xs font-medium line-clamp-2">{paper.title}</h3>
-                            <div className="text-[10px] text-muted-foreground mt-0.5">
-                              {paper.authors?.slice(0, 3).join(', ')}
-                              {paper.authors?.length > 3 && ' et al.'}
+                            <h3 className="text-[11px] font-medium line-clamp-2">{paper.title}</h3>
+                            <div className="text-[9px] text-muted-foreground mt-0.5">
+                              {paper.authors?.slice(0, 3).join(', ')}{paper.authors?.length > 3 && ' et al.'}
                             </div>
-                            <p className="text-[10px] text-muted-foreground mt-1 line-clamp-2">
-                              {paper.abstract}
-                            </p>
+                            <p className="text-[9px] text-muted-foreground mt-1 line-clamp-2">{paper.abstract}</p>
                             <div className="flex items-center gap-2 mt-1.5">
-                              <Badge variant="outline" className="text-[9px] h-4 px-1">
-                                {paper.source}
-                              </Badge>
+                              <Badge variant="outline" className="text-[8px] h-4 px-1">{paper.source}</Badge>
                               {paper.relevance_score && (
-                                <span className="text-[9px] text-primary">
-                                  {(paper.relevance_score * 100).toFixed(0)}% match
-                                </span>
+                                <span className="text-[8px] text-primary">{(paper.relevance_score * 100).toFixed(0)}% match</span>
                               )}
                             </div>
                           </div>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="w-7 h-7 flex-shrink-0"
-                            onClick={() => savePaper(paper.paper_id)}
-                          >
-                            <Bookmark className="w-3.5 h-3.5" />
+                          <Button variant="ghost" size="icon" className="w-6 h-6 flex-shrink-0" onClick={() => savePaper(paper.paper_id)}>
+                            <Bookmark className="w-3 h-3" />
                           </Button>
                         </div>
                       </div>
@@ -826,19 +841,16 @@ const Dashboard = () => {
                   </div>
                 )}
               </div>
-            </div>
-          )}
+            )}
 
-          {/* Library Tab */}
-          {activeTab === 'library' && (
-            <div className="h-full p-4 overflow-y-auto" data-testid="library-tab">
-              <div className="max-w-4xl mx-auto">
-                <div className="flex items-center justify-between mb-4">
-                  <h2 className="text-sm font-semibold">Paper Library</h2>
+            {/* Library Tab */}
+            {activeTab === 'library' && (
+              <div className="h-full px-4 py-3 overflow-y-auto" data-testid="library-tab">
+                <div className="flex items-center justify-between mb-3">
                   <Tabs defaultValue="all">
                     <TabsList className="h-7">
-                      <TabsTrigger value="all" className="text-[10px] h-6 px-2">All Papers</TabsTrigger>
-                      <TabsTrigger value="saved" className="text-[10px] h-6 px-2">Saved</TabsTrigger>
+                      <TabsTrigger value="all" className="text-[9px] h-6 px-2">All Papers</TabsTrigger>
+                      <TabsTrigger value="saved" className="text-[9px] h-6 px-2">Saved</TabsTrigger>
                     </TabsList>
                   </Tabs>
                 </div>
@@ -847,155 +859,99 @@ const Dashboard = () => {
                   <div className="flex items-center justify-center py-8">
                     <Loader2 className="w-5 h-5 animate-spin text-primary" />
                   </div>
-                ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                ) : papers.length > 0 ? (
+                  <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-2">
                     {papers.map((paper, i) => (
                       <div key={i} className="paper-card" data-testid={`paper-${i}`}>
-                        <h3 className="text-xs font-medium line-clamp-2">{paper.title}</h3>
-                        <div className="text-[10px] text-muted-foreground mt-0.5">
-                          {paper.authors?.slice(0, 2).join(', ')}
-                          {paper.authors?.length > 2 && ' et al.'}
+                        <h3 className="text-[11px] font-medium line-clamp-2">{paper.title}</h3>
+                        <div className="text-[9px] text-muted-foreground mt-0.5">
+                          {paper.authors?.slice(0, 2).join(', ')}{paper.authors?.length > 2 && ' et al.'}
                         </div>
-                        <p className="text-[10px] text-muted-foreground mt-1 line-clamp-2">
-                          {paper.abstract}
-                        </p>
-                        <div className="flex items-center gap-2 mt-2">
-                          <Badge variant="outline" className="text-[9px] h-4 px-1">
-                            {paper.source}
-                          </Badge>
-                          {paper.entities?.drugs?.length > 0 && (
-                            <span className="entity-badge entity-badge-drug">
-                              {paper.entities.drugs[0]}
-                            </span>
-                          )}
-                          {paper.entities?.diseases?.length > 0 && (
-                            <span className="entity-badge entity-badge-disease">
-                              {paper.entities.diseases[0]}
-                            </span>
-                          )}
+                        <p className="text-[9px] text-muted-foreground mt-1 line-clamp-2">{paper.abstract}</p>
+                        <div className="flex items-center gap-1.5 mt-2">
+                          <Badge variant="outline" className="text-[8px] h-4 px-1">{paper.source}</Badge>
+                          {paper.entities?.drugs?.[0] && <span className="entity-badge entity-badge-drug">{paper.entities.drugs[0]}</span>}
+                          {paper.entities?.diseases?.[0] && <span className="entity-badge entity-badge-disease">{paper.entities.diseases[0]}</span>}
                         </div>
                         <div className="flex items-center gap-1 mt-2">
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="h-6 text-[10px]"
-                            onClick={() => savePaper(paper.paper_id)}
-                          >
-                            <Bookmark className="w-3 h-3 mr-1" />
-                            Save
+                          <Button variant="ghost" size="sm" className="h-5 text-[9px] px-1.5" onClick={() => savePaper(paper.paper_id)}>
+                            <Bookmark className="w-2.5 h-2.5 mr-1" />Save
                           </Button>
                           {paper.url && (
-                            <a
-                              href={paper.url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 px-2 h-6 text-[10px] text-primary hover:underline"
-                            >
-                              View <ExternalLink className="w-3 h-3" />
+                            <a href={paper.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 px-1.5 h-5 text-[9px] text-primary hover:underline">
+                              View <ExternalLink className="w-2.5 h-2.5" />
                             </a>
                           )}
                         </div>
                       </div>
                     ))}
                   </div>
-                )}
-
-                {papers.length === 0 && !papersLoading && (
+                ) : (
                   <div className="text-center py-8">
                     <FileText className="w-8 h-8 text-muted-foreground/30 mx-auto mb-2" />
-                    <p className="text-xs text-muted-foreground">No papers in library yet. Start by ingesting papers.</p>
+                    <p className="text-[10px] text-muted-foreground">No papers yet. Start by ingesting papers.</p>
                   </div>
                 )}
               </div>
-            </div>
-          )}
+            )}
 
-          {/* Graph Tab */}
-          {activeTab === 'graph' && (
-            <div className="h-full p-4 overflow-y-auto" data-testid="graph-tab">
-              <div className="max-w-4xl mx-auto">
-                <h2 className="text-sm font-semibold mb-3">Knowledge Graph Explorer</h2>
-                
-                {/* Stats */}
+            {/* Graph Tab */}
+            {activeTab === 'graph' && (
+              <div className="h-full px-4 py-3 overflow-y-auto" data-testid="graph-tab">
                 {graphStats && (
-                  <div className="grid grid-cols-4 gap-2 mb-4">
-                    <div className="p-3 rounded-lg border border-border bg-card">
-                      <div className="text-lg font-bold text-primary">{graphStats.total_papers || 0}</div>
-                      <div className="text-[10px] text-muted-foreground">Papers</div>
-                    </div>
-                    <div className="p-3 rounded-lg border border-border bg-card">
-                      <div className="text-lg font-bold text-primary">{graphStats.total_entities || 0}</div>
-                      <div className="text-[10px] text-muted-foreground">Entities</div>
-                    </div>
-                    <div className="p-3 rounded-lg border border-border bg-card">
-                      <div className="text-lg font-bold text-primary">{graphStats.total_relationships || 0}</div>
-                      <div className="text-[10px] text-muted-foreground">Relationships</div>
-                    </div>
-                    <div className="p-3 rounded-lg border border-border bg-card">
-                      <div className="text-lg font-bold text-primary">
-                        {Object.keys(graphStats.entity_types || {}).length}
+                  <div className="grid grid-cols-4 gap-2 mb-3">
+                    {[
+                      { label: 'Papers', value: graphStats.total_papers || 0 },
+                      { label: 'Entities', value: graphStats.total_entities || 0 },
+                      { label: 'Relationships', value: graphStats.total_relationships || 0 },
+                      { label: 'Types', value: Object.keys(graphStats.entity_types || {}).length }
+                    ].map((stat, i) => (
+                      <div key={i} className="p-2 rounded-lg border border-border bg-card">
+                        <div className="text-lg font-bold text-primary">{stat.value}</div>
+                        <div className="text-[9px] text-muted-foreground">{stat.label}</div>
                       </div>
-                      <div className="text-[10px] text-muted-foreground">Entity Types</div>
-                    </div>
+                    ))}
                   </div>
                 )}
 
-                {/* Search */}
-                <div className="flex gap-2 mb-4">
+                <div className="flex gap-2 mb-3">
                   <Input
                     value={graphEntity}
                     onChange={(e) => setGraphEntity(e.target.value)}
                     onKeyDown={(e) => e.key === 'Enter' && queryGraph()}
-                    placeholder="Search entity (e.g., pembrolizumab, melanoma, BRCA1)..."
-                    className="h-9 text-xs"
+                    placeholder="Search entity (e.g., pembrolizumab, melanoma)..."
+                    className="h-8 text-[11px]"
                     data-testid="graph-search-input"
                   />
-                  <Button
-                    size="sm"
-                    className="h-9"
-                    onClick={queryGraph}
-                    disabled={graphLoading}
-                    data-testid="graph-search-btn"
-                  >
+                  <Button size="sm" className="h-8" onClick={queryGraph} disabled={graphLoading} data-testid="graph-search-btn">
                     {graphLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <GitBranch className="w-3.5 h-3.5" />}
                   </Button>
                 </div>
 
-                {/* Graph Results */}
                 {graphData && (
-                  <div className="space-y-4">
+                  <div className="space-y-3">
                     {graphData.entity && (
-                      <div className="p-4 rounded-lg border border-border bg-card">
-                        <div className="flex items-center gap-2 mb-2">
-                          <span className={`entity-badge ${getEntityColor(graphData.entity.entity_type)}`}>
-                            {graphData.entity.entity_type}
-                          </span>
+                      <div className="p-3 rounded-lg border border-border bg-card">
+                        <div className="flex items-center gap-2 mb-1">
+                          <span className={`entity-badge ${getEntityColor(graphData.entity.entity_type)}`}>{graphData.entity.entity_type}</span>
                           <span className="text-sm font-semibold">{graphData.entity.name}</span>
                         </div>
-                        <div className="text-[10px] text-muted-foreground">
-                          Found in {graphData.entity.paper_ids?.length || 0} papers
-                        </div>
+                        <div className="text-[9px] text-muted-foreground">Found in {graphData.entity.paper_ids?.length || 0} papers</div>
                       </div>
                     )}
 
                     {graphData.relationships?.length > 0 && (
                       <div>
-                        <h3 className="text-xs font-semibold mb-2">Relationships ({graphData.relationships.length})</h3>
+                        <h3 className="text-[10px] font-semibold mb-2">Relationships ({graphData.relationships.length})</h3>
                         <div className="space-y-1">
                           {graphData.relationships.map((rel, i) => (
-                            <div key={i} className="flex items-center gap-2 p-2 rounded bg-muted/30 text-xs">
-                              <span className={`entity-badge ${getEntityColor(rel.source_type)}`}>
-                                {rel.source_name}
-                              </span>
+                            <div key={i} className="flex items-center gap-1.5 p-1.5 rounded bg-muted/30 text-[10px]">
+                              <span className={`entity-badge ${getEntityColor(rel.source_type)}`}>{rel.source_name}</span>
                               <ChevronRight className="w-3 h-3 text-muted-foreground" />
-                              <span className="text-[10px] text-muted-foreground">{rel.relationship_type}</span>
+                              <span className="text-[9px] text-muted-foreground">{rel.relationship_type}</span>
                               <ChevronRight className="w-3 h-3 text-muted-foreground" />
-                              <span className={`entity-badge ${getEntityColor(rel.target_type)}`}>
-                                {rel.target_name}
-                              </span>
-                              <span className="text-[9px] text-muted-foreground ml-auto">
-                                {rel.evidence_count || 1} evidence
-                              </span>
+                              <span className={`entity-badge ${getEntityColor(rel.target_type)}`}>{rel.target_name}</span>
+                              <span className="text-[8px] text-muted-foreground ml-auto">{rel.evidence_count || 1}</span>
                             </div>
                           ))}
                         </div>
@@ -1004,14 +960,10 @@ const Dashboard = () => {
 
                     {graphData.connected_entities?.length > 0 && (
                       <div>
-                        <h3 className="text-xs font-semibold mb-2">Connected Entities ({graphData.connected_entities.length})</h3>
+                        <h3 className="text-[10px] font-semibold mb-2">Connected ({graphData.connected_entities.length})</h3>
                         <div className="flex flex-wrap gap-1">
                           {graphData.connected_entities.map((ent, i) => (
-                            <button
-                              key={i}
-                              onClick={() => setGraphEntity(ent.name)}
-                              className={`entity-badge ${getEntityColor(ent.entity_type)} cursor-pointer hover:opacity-80`}
-                            >
+                            <button key={i} onClick={() => setGraphEntity(ent.name)} className={`entity-badge ${getEntityColor(ent.entity_type)} cursor-pointer hover:opacity-80`}>
                               {ent.name}
                             </button>
                           ))}
@@ -1021,115 +973,77 @@ const Dashboard = () => {
                   </div>
                 )}
               </div>
-            </div>
-          )}
+            )}
 
-          {/* Trends Tab */}
-          {activeTab === 'trends' && (
-            <div className="h-full p-4 overflow-y-auto" data-testid="trends-tab">
-              <div className="max-w-5xl mx-auto">
-                <div className="flex items-center justify-between mb-4">
-                  <div>
-                    <h2 className="text-sm font-semibold">Research Trends</h2>
-                    <p className="text-[10px] text-muted-foreground">Emerging topics, hot research areas, and entity analytics</p>
-                  </div>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="h-7 text-xs"
-                    onClick={loadTrendsOverview}
-                    disabled={trendsLoading}
-                  >
+            {/* Trends Tab */}
+            {activeTab === 'trends' && (
+              <div className="h-full px-4 py-3 overflow-y-auto" data-testid="trends-tab">
+                <div className="flex items-center justify-between mb-3">
+                  <p className="text-[9px] text-muted-foreground">Emerging topics, hot research areas, and entity analytics</p>
+                  <Button variant="outline" size="sm" className="h-6 text-[9px]" onClick={loadTrendsOverview} disabled={trendsLoading}>
                     {trendsLoading ? <Loader2 className="w-3 h-3 animate-spin mr-1" /> : <Activity className="w-3 h-3 mr-1" />}
                     Refresh
                   </Button>
                 </div>
 
                 {trendsLoading && !trendsOverview ? (
-                  <div className="flex items-center justify-center py-16">
-                    <div className="text-center">
-                      <Loader2 className="w-6 h-6 animate-spin text-primary mx-auto mb-2" />
-                      <p className="text-xs text-muted-foreground">Loading trends...</p>
-                    </div>
+                  <div className="flex items-center justify-center py-12">
+                    <Loader2 className="w-5 h-5 animate-spin text-primary" />
                   </div>
                 ) : trendsOverview ? (
-                  <div className="space-y-4">
-                    {/* Overview Stats */}
+                  <div className="space-y-3">
+                    {/* Stats */}
                     <div className="grid grid-cols-4 gap-2">
-                      <div className="p-3 rounded-lg border border-border bg-card">
-                        <div className="flex items-center gap-2 mb-1">
-                          <BarChart3 className="w-4 h-4 text-primary" />
-                          <span className="text-[10px] text-muted-foreground">Papers</span>
+                      {[
+                        { icon: BarChart3, label: 'Papers', value: Object.values(trendsOverview.papers_by_source || {}).reduce((a, b) => a + b, 0), color: 'text-primary' },
+                        { icon: TrendingUp, label: 'Top Entities', value: trendsOverview.top_entities?.length || 0, color: 'text-green-500' },
+                        { icon: Flame, label: 'Hot Relationships', value: trendsOverview.hot_relationships?.length || 0, color: 'text-orange-500' },
+                        { icon: Clock, label: 'Trending', value: trendsOverview.trending_topics?.length || 0, color: 'text-blue-500' }
+                      ].map((stat, i) => (
+                        <div key={i} className="p-2 rounded-lg border border-border bg-card">
+                          <div className="flex items-center gap-1.5 mb-1">
+                            <stat.icon className={`w-3.5 h-3.5 ${stat.color}`} />
+                            <span className="text-[9px] text-muted-foreground">{stat.label}</span>
+                          </div>
+                          <div className="text-xl font-bold">{stat.value}</div>
                         </div>
-                        <div className="text-xl font-bold">{Object.values(trendsOverview.papers_by_source || {}).reduce((a, b) => a + b, 0)}</div>
-                      </div>
-                      <div className="p-3 rounded-lg border border-border bg-card">
-                        <div className="flex items-center gap-2 mb-1">
-                          <TrendingUp className="w-4 h-4 text-green-500" />
-                          <span className="text-[10px] text-muted-foreground">Top Entities</span>
-                        </div>
-                        <div className="text-xl font-bold">{trendsOverview.top_entities?.length || 0}</div>
-                      </div>
-                      <div className="p-3 rounded-lg border border-border bg-card">
-                        <div className="flex items-center gap-2 mb-1">
-                          <Flame className="w-4 h-4 text-orange-500" />
-                          <span className="text-[10px] text-muted-foreground">Hot Relationships</span>
-                        </div>
-                        <div className="text-xl font-bold">{trendsOverview.hot_relationships?.length || 0}</div>
-                      </div>
-                      <div className="p-3 rounded-lg border border-border bg-card">
-                        <div className="flex items-center gap-2 mb-1">
-                          <Clock className="w-4 h-4 text-blue-500" />
-                          <span className="text-[10px] text-muted-foreground">Trending Topics</span>
-                        </div>
-                        <div className="text-xl font-bold">{trendsOverview.trending_topics?.length || 0}</div>
-                      </div>
+                      ))}
                     </div>
 
                     {/* Trending Topics */}
                     {trendsOverview.trending_topics?.length > 0 && (
-                      <div className="p-4 rounded-lg border border-border bg-card">
-                        <h3 className="text-xs font-semibold mb-3 flex items-center gap-2">
-                          <TrendingUp className="w-3.5 h-3.5 text-primary" />
-                          Trending Topics
+                      <div className="p-3 rounded-lg border border-border bg-card">
+                        <h3 className="text-[10px] font-semibold mb-2 flex items-center gap-1.5">
+                          <TrendingUp className="w-3.5 h-3.5 text-primary" />Trending Topics
                         </h3>
-                        <div className="flex flex-wrap gap-1.5">
+                        <div className="flex flex-wrap gap-1">
                           {trendsOverview.trending_topics.slice(0, 15).map((topic, i) => (
-                            <div
-                              key={i}
-                              className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-md text-[10px] border ${getEntityColor(topic.type)}`}
-                            >
+                            <div key={i} className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] border ${getEntityColor(topic.type)}`}>
                               <span className="font-medium">{topic.name}</span>
-                              <span className="text-[9px] opacity-70">{topic.count}</span>
+                              <span className="text-[8px] opacity-70">{topic.count}</span>
                             </div>
                           ))}
                         </div>
                       </div>
                     )}
 
-                    {/* Two Column Layout */}
-                    <div className="grid grid-cols-2 gap-4">
-                      {/* Top Entities */}
-                      <div className="p-4 rounded-lg border border-border bg-card">
-                        <h3 className="text-xs font-semibold mb-3 flex items-center gap-2">
-                          <BarChart3 className="w-3.5 h-3.5 text-primary" />
-                          Most Cited Entities
+                    {/* Two Columns */}
+                    <div className="grid grid-cols-2 gap-3">
+                      {/* Most Cited */}
+                      <div className="p-3 rounded-lg border border-border bg-card">
+                        <h3 className="text-[10px] font-semibold mb-2 flex items-center gap-1.5">
+                          <BarChart3 className="w-3.5 h-3.5 text-primary" />Most Cited Entities
                         </h3>
-                        <div className="space-y-2">
-                          {trendsOverview.top_entities?.slice(0, 10).map((entity, i) => (
+                        <div className="space-y-1.5">
+                          {trendsOverview.top_entities?.slice(0, 8).map((entity, i) => (
                             <div key={i} className="flex items-center gap-2">
-                              <span className="text-[10px] text-muted-foreground w-4">{i + 1}</span>
+                              <span className="text-[9px] text-muted-foreground w-3">{i + 1}</span>
                               <div className="flex-1">
                                 <div className="flex items-center justify-between mb-0.5">
-                                  <span className={`entity-badge ${getEntityColor(entity.entity_type)}`}>
-                                    {entity.name}
-                                  </span>
-                                  <span className="text-[9px] text-muted-foreground">{entity.paper_count} papers</span>
+                                  <span className={`entity-badge ${getEntityColor(entity.entity_type)}`}>{entity.name}</span>
+                                  <span className="text-[8px] text-muted-foreground">{entity.paper_count}</span>
                                 </div>
-                                <Progress 
-                                  value={(entity.paper_count / (trendsOverview.top_entities[0]?.paper_count || 1)) * 100} 
-                                  className="h-1"
-                                />
+                                <Progress value={(entity.paper_count / (trendsOverview.top_entities[0]?.paper_count || 1)) * 100} className="h-1" />
                               </div>
                             </div>
                           ))}
@@ -1137,87 +1051,64 @@ const Dashboard = () => {
                       </div>
 
                       {/* Hot Relationships */}
-                      <div className="p-4 rounded-lg border border-border bg-card">
-                        <h3 className="text-xs font-semibold mb-3 flex items-center gap-2">
-                          <Flame className="w-3.5 h-3.5 text-orange-500" />
-                          Hot Relationships
+                      <div className="p-3 rounded-lg border border-border bg-card">
+                        <h3 className="text-[10px] font-semibold mb-2 flex items-center gap-1.5">
+                          <Flame className="w-3.5 h-3.5 text-orange-500" />Hot Relationships
                         </h3>
-                        <div className="space-y-1.5">
-                          {trendsOverview.hot_relationships?.slice(0, 8).map((rel, i) => (
-                            <div key={i} className="flex items-center gap-1.5 p-1.5 rounded bg-muted/30 text-[10px]">
-                              <span className={`entity-badge ${getEntityColor(rel.source_type)}`}>
-                                {rel.source_name}
-                              </span>
-                              <ArrowUpRight className="w-3 h-3 text-muted-foreground" />
-                              <span className="text-muted-foreground">{rel.relationship_type}</span>
-                              <ArrowUpRight className="w-3 h-3 text-muted-foreground" />
-                              <span className={`entity-badge ${getEntityColor(rel.target_type)}`}>
-                                {rel.target_name}
-                              </span>
-                              <Badge variant="secondary" className="ml-auto text-[9px] h-4 px-1">
-                                {rel.evidence_count || 1}
-                              </Badge>
+                        <div className="space-y-1">
+                          {trendsOverview.hot_relationships?.slice(0, 6).map((rel, i) => (
+                            <div key={i} className="flex items-center gap-1 p-1 rounded bg-muted/30 text-[9px]">
+                              <span className={`entity-badge ${getEntityColor(rel.source_type)}`}>{rel.source_name}</span>
+                              <ArrowUpRight className="w-2.5 h-2.5 text-muted-foreground" />
+                              <span className="text-muted-foreground text-[8px]">{rel.relationship_type}</span>
+                              <ArrowUpRight className="w-2.5 h-2.5 text-muted-foreground" />
+                              <span className={`entity-badge ${getEntityColor(rel.target_type)}`}>{rel.target_name}</span>
+                              <Badge variant="secondary" className="ml-auto text-[8px] h-4 px-1">{rel.evidence_count || 1}</Badge>
                             </div>
                           ))}
                         </div>
                       </div>
                     </div>
 
-                    {/* Emerging Research Areas */}
+                    {/* Hot Research Areas */}
                     {emergingResearch?.hot_research_areas?.length > 0 && (
-                      <div className="p-4 rounded-lg border border-border bg-card">
-                        <h3 className="text-xs font-semibold mb-3 flex items-center gap-2">
-                          <Activity className="w-3.5 h-3.5 text-green-500" />
-                          Hot Research Areas
+                      <div className="p-3 rounded-lg border border-border bg-card">
+                        <h3 className="text-[10px] font-semibold mb-2 flex items-center gap-1.5">
+                          <Activity className="w-3.5 h-3.5 text-green-500" />Hot Research Areas
                         </h3>
-                        <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
+                        <div className="grid grid-cols-5 gap-2">
                           {emergingResearch.hot_research_areas.slice(0, 10).map((area, i) => (
                             <div key={i} className="p-2 rounded border border-border bg-muted/20 text-center">
-                              <div className="text-[10px] font-medium text-red-600 dark:text-red-400 mb-0.5">
-                                {area.disease}
-                              </div>
-                              <div className="text-[9px] text-muted-foreground mb-1">+</div>
-                              <div className="text-[10px] font-medium text-blue-600 dark:text-blue-400">
-                                {area.drug}
-                              </div>
-                              <div className="text-[9px] text-muted-foreground mt-1">
-                                Score: {area.combined_score}
-                              </div>
+                              <div className="text-[9px] font-medium text-red-600 dark:text-red-400">{area.disease}</div>
+                              <div className="text-[8px] text-muted-foreground">+</div>
+                              <div className="text-[9px] font-medium text-blue-600 dark:text-blue-400">{area.drug}</div>
+                              <div className="text-[8px] text-muted-foreground mt-1">Score: {area.combined_score}</div>
                             </div>
                           ))}
                         </div>
                       </div>
                     )}
 
-                    {/* Entity Type Breakdown */}
-                    <div className="p-4 rounded-lg border border-border bg-card">
-                      <h3 className="text-xs font-semibold mb-3">Entity Type Analysis</h3>
-                      <Tabs value={selectedTrendType} onValueChange={(v) => {
-                        setSelectedTrendType(v);
-                        loadEntityTrends(v);
-                      }}>
-                        <TabsList className="h-7 mb-3">
+                    {/* Entity Analysis */}
+                    <div className="p-3 rounded-lg border border-border bg-card">
+                      <h3 className="text-[10px] font-semibold mb-2">Entity Type Analysis</h3>
+                      <Tabs value={selectedTrendType} onValueChange={setSelectedTrendType}>
+                        <TabsList className="h-6 mb-2">
                           {['drugs', 'diseases', 'genes', 'biomarkers'].map((type) => (
-                            <TabsTrigger key={type} value={type} className="text-[10px] h-6 px-2 capitalize">
-                              {type}
-                            </TabsTrigger>
+                            <TabsTrigger key={type} value={type} className="text-[9px] h-5 px-2 capitalize">{type}</TabsTrigger>
                           ))}
                         </TabsList>
                       </Tabs>
-                      
                       {trendsOverview.entities_by_type?.[selectedTrendType]?.length > 0 && (
-                        <div className="grid grid-cols-5 gap-2">
+                        <div className="grid grid-cols-5 gap-1.5">
                           {trendsOverview.entities_by_type[selectedTrendType].slice(0, 10).map((entity, i) => (
                             <div
                               key={i}
-                              className={`p-2 rounded border ${getEntityColor(selectedTrendType)} cursor-pointer hover:opacity-80`}
-                              onClick={() => {
-                                setGraphEntity(entity.name);
-                                setActiveTab('graph');
-                              }}
+                              className={`p-1.5 rounded border ${getEntityColor(selectedTrendType)} cursor-pointer hover:opacity-80`}
+                              onClick={() => { setGraphEntity(entity.name); setActiveTab('graph'); }}
                             >
-                              <div className="text-[10px] font-medium truncate">{entity.name}</div>
-                              <div className="text-[9px] opacity-70">{entity.paper_count} papers</div>
+                              <div className="text-[9px] font-medium truncate">{entity.name}</div>
+                              <div className="text-[8px] opacity-70">{entity.paper_count} papers</div>
                             </div>
                           ))}
                         </div>
@@ -1226,13 +1117,13 @@ const Dashboard = () => {
 
                     {/* Papers by Source */}
                     {trendsOverview.papers_by_source && Object.keys(trendsOverview.papers_by_source).length > 0 && (
-                      <div className="p-4 rounded-lg border border-border bg-card">
-                        <h3 className="text-xs font-semibold mb-3">Papers by Source</h3>
-                        <div className="flex gap-4">
+                      <div className="p-3 rounded-lg border border-border bg-card">
+                        <h3 className="text-[10px] font-semibold mb-2">Papers by Source</h3>
+                        <div className="flex gap-3">
                           {Object.entries(trendsOverview.papers_by_source).map(([source, count], i) => (
-                            <div key={i} className="flex-1 text-center p-3 rounded bg-muted/30">
-                              <div className="text-2xl font-bold text-primary">{count}</div>
-                              <div className="text-[10px] text-muted-foreground capitalize">{source}</div>
+                            <div key={i} className="flex-1 text-center p-2 rounded bg-muted/30">
+                              <div className="text-xl font-bold text-primary">{count}</div>
+                              <div className="text-[9px] text-muted-foreground capitalize">{source}</div>
                             </div>
                           ))}
                         </div>
@@ -1240,123 +1131,83 @@ const Dashboard = () => {
                     )}
                   </div>
                 ) : (
-                  <div className="text-center py-16">
-                    <TrendingUp className="w-10 h-10 text-muted-foreground/30 mx-auto mb-3" />
-                    <h3 className="text-sm font-semibold mb-1">No Trends Data</h3>
-                    <p className="text-xs text-muted-foreground mb-4">
-                      Ingest some papers first to see research trends and analytics.
-                    </p>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => setActiveTab('ingest')}
-                    >
-                      <Download className="w-3.5 h-3.5 mr-1" />
-                      Ingest Papers
+                  <div className="text-center py-12">
+                    <TrendingUp className="w-8 h-8 text-muted-foreground/30 mx-auto mb-2" />
+                    <p className="text-[10px] text-muted-foreground mb-3">Ingest papers to see research trends</p>
+                    <Button size="sm" variant="outline" onClick={() => setActiveTab('ingest')}>
+                      <Download className="w-3 h-3 mr-1" />Ingest Papers
                     </Button>
                   </div>
                 )}
               </div>
-            </div>
-          )}
+            )}
 
-          {/* Ingest Tab */}
-          {activeTab === 'ingest' && (
-            <div className="h-full p-4 overflow-y-auto" data-testid="ingest-tab">
-              <div className="max-w-2xl mx-auto">
-                <h2 className="text-sm font-semibold mb-3">Ingest Research Papers</h2>
-                <p className="text-xs text-muted-foreground mb-4">
-                  Import papers from PubMed, bioRxiv, or medRxiv into your knowledge base.
-                </p>
+            {/* Ingest Tab */}
+            {activeTab === 'ingest' && (
+              <div className="h-full px-4 py-3 overflow-y-auto" data-testid="ingest-tab">
+                <div className="max-w-lg">
+                  <p className="text-[10px] text-muted-foreground mb-3">
+                    Import papers from PubMed, bioRxiv, or medRxiv into your knowledge base.
+                  </p>
 
-                <div className="space-y-3">
-                  <div>
-                    <label className="text-[10px] font-medium mb-1 block">Data Source</label>
-                    <Select value={ingestSource} onValueChange={setIngestSource}>
-                      <SelectTrigger className="h-9 text-xs" data-testid="ingest-source-select">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="pubmed" className="text-xs">PubMed</SelectItem>
-                        <SelectItem value="biorxiv" className="text-xs">bioRxiv</SelectItem>
-                        <SelectItem value="medrxiv" className="text-xs">medRxiv</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  <div>
-                    <label className="text-[10px] font-medium mb-1 block">Search Query</label>
-                    <Input
-                      value={ingestQuery}
-                      onChange={(e) => setIngestQuery(e.target.value)}
-                      placeholder="e.g., KRAS lung cancer, pembrolizumab melanoma..."
-                      className="h-9 text-xs"
-                      data-testid="ingest-query-input"
-                    />
-                  </div>
-
-                  <Button
-                    className="w-full h-9 text-xs"
-                    onClick={ingestPapers}
-                    disabled={ingestLoading || !ingestQuery.trim()}
-                    data-testid="ingest-btn"
-                  >
-                    {ingestLoading ? (
-                      <>
-                        <Loader2 className="w-3.5 h-3.5 animate-spin mr-2" />
-                        Ingesting Papers...
-                      </>
-                    ) : (
-                      <>
-                        <Download className="w-3.5 h-3.5 mr-2" />
-                        Ingest Papers
-                      </>
-                    )}
-                  </Button>
-
-                  {ingestResult && (
-                    <div className={`p-3 rounded-lg ${ingestResult.error ? 'bg-destructive/10 border border-destructive/30' : 'bg-primary/10 border border-primary/30'}`}>
-                      {ingestResult.error ? (
-                        <div className="text-xs text-destructive">{ingestResult.error}</div>
-                      ) : (
-                        <div className="text-xs">
-                          <div className="font-medium text-primary">{ingestResult.message}</div>
-                          <div className="text-muted-foreground mt-1">
-                            Found {ingestResult.total_found} papers, ingested {ingestResult.ingested} new papers
-                          </div>
-                        </div>
-                      )}
+                  <div className="space-y-2">
+                    <div>
+                      <label className="text-[9px] font-medium mb-1 block">Data Source</label>
+                      <Select value={ingestSource} onValueChange={setIngestSource}>
+                        <SelectTrigger className="h-8 text-[11px]" data-testid="ingest-source-select">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="pubmed" className="text-[11px]">PubMed</SelectItem>
+                          <SelectItem value="biorxiv" className="text-[11px]">bioRxiv</SelectItem>
+                          <SelectItem value="medrxiv" className="text-[11px]">medRxiv</SelectItem>
+                        </SelectContent>
+                      </Select>
                     </div>
-                  )}
-                </div>
 
-                {/* Quick Ingest Suggestions */}
-                <div className="mt-6">
-                  <h3 className="text-xs font-semibold mb-2">Quick Ingest Suggestions</h3>
-                  <div className="flex flex-wrap gap-1.5">
-                    {[
-                      'cancer immunotherapy',
-                      'CRISPR gene editing',
-                      'COVID-19 treatment',
-                      'Alzheimer disease',
-                      'diabetes insulin'
-                    ].map((query, i) => (
-                      <button
-                        key={i}
-                        onClick={() => setIngestQuery(query)}
-                        className="px-2 py-1 text-[10px] bg-muted rounded hover:bg-muted/80 transition-colors"
-                      >
-                        {query}
-                      </button>
-                    ))}
+                    <div>
+                      <label className="text-[9px] font-medium mb-1 block">Search Query</label>
+                      <Input
+                        value={ingestQuery}
+                        onChange={(e) => setIngestQuery(e.target.value)}
+                        placeholder="e.g., KRAS lung cancer, pembrolizumab melanoma..."
+                        className="h-8 text-[11px]"
+                        data-testid="ingest-query-input"
+                      />
+                    </div>
+
+                    <Button className="w-full h-8 text-[11px]" onClick={ingestPapers} disabled={ingestLoading || !ingestQuery.trim()} data-testid="ingest-btn">
+                      {ingestLoading ? (
+                        <><Loader2 className="w-3.5 h-3.5 animate-spin mr-1" />Ingesting...</>
+                      ) : (
+                        <><Download className="w-3.5 h-3.5 mr-1" />Ingest Papers</>
+                      )}
+                    </Button>
+
+                    {ingestResult && (
+                      <div className={`p-2 rounded-lg text-[10px] ${ingestResult.error ? 'bg-destructive/10 border border-destructive/30 text-destructive' : 'bg-primary/10 border border-primary/30'}`}>
+                        {ingestResult.error ? ingestResult.error : (
+                          <><span className="font-medium text-primary">{ingestResult.message}</span><br />Found {ingestResult.total_found}, ingested {ingestResult.ingested} new</>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="mt-4">
+                    <h3 className="text-[10px] font-semibold mb-2">Quick Suggestions</h3>
+                    <div className="flex flex-wrap gap-1">
+                      {['cancer immunotherapy', 'CRISPR gene editing', 'COVID-19 treatment', 'Alzheimer disease', 'diabetes insulin'].map((q, i) => (
+                        <button key={i} onClick={() => setIngestQuery(q)} className="px-2 py-1 text-[9px] bg-muted rounded hover:bg-muted/80 transition-colors">{q}</button>
+                      ))}
+                    </div>
                   </div>
                 </div>
               </div>
-            </div>
-          )}
-        </div>
-      </main>
-    </div>
+            )}
+          </div>
+        </main>
+      </div>
+    </TooltipProvider>
   );
 };
 
