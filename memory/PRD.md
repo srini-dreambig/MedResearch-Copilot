@@ -62,14 +62,24 @@ Auth: Emergent Google OAuth
 - saved_papers (user library)
 
 ## Testing Status
-- Backend: 97% (34/35 tests, 1 intermittent LLM timeout)
+- Backend: 100% (13/13 ingestion tests passed, all 5 sources verified)
 - Frontend: 100% (all 8 pages load, navigation works)
-- Test reports: /app/test_reports/iteration_6.json
+- Test reports: /app/test_reports/iteration_7.json
 
 ## Known Limitations
 - bioRxiv/medRxiv use Europe PMC as proxy (direct API unreachable from container)
+- ClinicalTrials.gov uses curl subprocess (httpx blocked by TLS fingerprinting)
 - Chat timeouts possible with slow LLM responses (502 on proxy timeout)
 - PDF full-text only available for PMC-indexed papers
 
+## Data State (as of 2026-03-09)
+- Total papers: 734+ across all 5 sources
+- All papers embedded in ChromaDB (734+ vectors)
+- Sources: PubMed (~345), PMC (~69), bioRxiv (~155), medRxiv (~155), ClinicalTrials (~10)
+
 ## Next Steps
-- None currently scheduled. All planned features implemented.
+- P0: Backend migration to InsForge (user-requested)
+- P1: Integrate GROBID for full-text PDF parsing
+- P1: Implement multi-agent AI reasoning system (LangGraph/CrewAI)
+- P2: Evidence Scoring & contradictory paper detection
+- P2: Paper Workspace enhancements
