@@ -32,9 +32,9 @@ export const AuthProvider = ({ children }) => {
   }, []);
 
   useEffect(() => {
-    // CRITICAL: If returning from OAuth callback, skip the /me check
-    // AuthCallback will exchange the session_id and establish the session first
-    if (window.location.hash?.includes('session_id=')) {
+    // If we're on the auth callback page, skip the /me check
+    // AuthCallback component will handle session exchange
+    if (window.location.pathname === '/auth/callback') {
       setLoading(false);
       return;
     }
@@ -43,7 +43,7 @@ export const AuthProvider = ({ children }) => {
 
   const login = () => {
     // REMINDER: DO NOT HARDCODE THE URL, OR ADD ANY FALLBACKS OR REDIRECT URLS, THIS BREAKS THE AUTH
-    const redirectUrl = window.location.origin + '/dashboard';
+    const redirectUrl = window.location.origin + '/auth/callback';
     window.location.href = `https://auth.emergentagent.com/?redirect=${encodeURIComponent(redirectUrl)}`;
   };
 

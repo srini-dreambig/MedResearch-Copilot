@@ -12,7 +12,6 @@ const AuthCallback = () => {
   const hasProcessed = useRef(false);
 
   useEffect(() => {
-    // Prevent double processing in StrictMode
     if (hasProcessed.current) return;
     hasProcessed.current = true;
 
@@ -21,7 +20,7 @@ const AuthCallback = () => {
       const sessionIdMatch = hash.match(/session_id=([^&]+)/);
       
       if (!sessionIdMatch) {
-        navigate('/');
+        navigate('/', { replace: true });
         return;
       }
 
@@ -34,13 +33,15 @@ const AuthCallback = () => {
           { withCredentials: true }
         );
         
+        // Set user in context first, then navigate
         setUser(response.data);
-        // Clear the hash and navigate to dashboard
-        window.history.replaceState(null, '', window.location.pathname);
-        navigate('/dashboard', { state: { user: response.data } });
+        
+        // Use replace:true so back button doesn't return to callback
+        // Pass user in state as immediate fallback for ProtectedRoute
+        navigate('/dashboard', { replace: true, state: { user: response.data } });
       } catch (error) {
         console.error('Auth callback error:', error);
-        navigate('/');
+        navigate('/', { replace: true });
       }
     };
 

@@ -18,11 +18,16 @@ import IngestPage from "@/pages/IngestPage";
 import WorkspacePage from "@/pages/WorkspacePage";
 
 const ProtectedRoute = ({ children }) => {
-  const { user, loading } = useAuth();
+  const { user, loading, checkAuth } = useAuth();
   const location = useLocation();
 
+  // AuthCallback passes user in navigation state as immediate fallback
   if (location.state?.user) return children;
 
+  // Context has the user
+  if (user) return children;
+
+  // Still loading initial auth check
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background">
@@ -34,17 +39,15 @@ const ProtectedRoute = ({ children }) => {
     );
   }
 
-  if (!user) return <Navigate to="/" replace />;
-  return children;
+  // Not authenticated
+  return <Navigate to="/" replace />;
 };
 
 const AppRouter = () => {
-  const location = useLocation();
-  if (location.hash?.includes('session_id=')) return <AuthCallback />;
-
   return (
     <Routes>
       <Route path="/" element={<LandingPage />} />
+      <Route path="/auth/callback" element={<AuthCallback />} />
       <Route path="/dashboard" element={
         <ProtectedRoute>
           <DashboardProvider>
