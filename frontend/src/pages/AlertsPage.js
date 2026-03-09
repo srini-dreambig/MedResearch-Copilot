@@ -51,7 +51,7 @@ const AlertsPage = () => {
 
   return (
     <div className="h-full px-4 py-3 overflow-y-auto" data-testid="alerts-tab">
-      <div className="max-w-2xl">
+      <div>
         <div className="p-3 rounded-lg border border-border bg-card mb-4">
           <h3 className="text-[10px] font-semibold mb-2 flex items-center gap-1.5"><Activity className="w-3.5 h-3.5 text-primary" />Create Research Alert</h3>
           <p className="text-[9px] text-muted-foreground mb-2">Get notified when new papers matching your query are published.</p>

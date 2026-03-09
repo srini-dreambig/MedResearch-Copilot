@@ -59,7 +59,7 @@ const IngestPage = () => {
 
   return (
     <div className="h-full px-4 py-3 overflow-y-auto" data-testid="ingest-tab">
-      <div className="max-w-xl">
+      <div>
         <div className="p-4 rounded-lg border-2 border-primary/30 bg-primary/5 mb-4">
           <h3 className="text-[11px] font-semibold mb-1 flex items-center gap-2">
             <Database className="w-4 h-4 text-primary" />Ingest All Sources (5-Layer Pipeline)

@@ -112,7 +112,7 @@ const WorkspacePage = () => {
   if (!activeWorkspace) {
     return (
       <div className="h-full px-4 py-3 overflow-y-auto" data-testid="workspace-tab">
-        <div className="max-w-3xl">
+        <div>
           <div className="p-3 rounded-lg border border-border bg-card mb-4">
             <h3 className="text-[10px] font-semibold mb-2 flex items-center gap-1.5"><FolderOpen className="w-3.5 h-3.5 text-primary" />Create Workspace</h3>
             <div className="grid grid-cols-4 gap-2">
