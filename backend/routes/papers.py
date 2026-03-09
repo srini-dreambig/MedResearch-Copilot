@@ -210,7 +210,11 @@ async def ingest_papers(req: IngestRequest, user: User = Depends(get_current_use
     for paper_data in papers:
         if await process_and_store_paper(paper_data):
             ingested += 1
-    return {"message": f"Ingested {ingested} papers", "total_found": len(papers), "ingested": ingested}
+    # Embed newly ingested papers into ChromaDB
+    embedded = 0
+    if ingested > 0:
+        embedded = await embed_papers_batch()
+    return {"message": f"Ingested {ingested} papers", "total_found": len(papers), "ingested": ingested, "embedded": embedded}
 
 
 @router.post("/papers/embed")

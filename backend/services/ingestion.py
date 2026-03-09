@@ -1,6 +1,8 @@
 import httpx
 import logging
 import xml.etree.ElementTree as ET
+import asyncio
+import json as json_lib
 from typing import List, Dict
 
 logger = logging.getLogger(__name__)
@@ -114,14 +116,22 @@ async def fetch_biorxiv_papers(query: str, max_results: int = 50, server: str = 
 
 
 async def fetch_clinicaltrials(query: str, max_results: int = 50) -> List[Dict]:
+    """Fetch clinical trials using curl subprocess (httpx gets 403 from TLS fingerprinting)."""
     papers = []
-    async with httpx.AsyncClient(timeout=30.0) as http_client:
-        resp = await http_client.get("https://clinicaltrials.gov/api/v2/studies", params={
-            "query.term": query, "pageSize": max_results, "format": "json"
-        })
-        if resp.status_code != 200:
+    import urllib.parse
+    encoded_query = urllib.parse.quote(query)
+    url = f"https://clinicaltrials.gov/api/v2/studies?query.term={encoded_query}&pageSize={max_results}&format=json"
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            "curl", "-s", "--max-time", "30", url,
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+        )
+        stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=35)
+        if proc.returncode != 0:
+            logger.error(f"ClinicalTrials curl failed: {stderr.decode()[:200]}")
             return papers
-        studies = resp.json().get("studies", [])
+        data = json_lib.loads(stdout.decode())
+        studies = data.get("studies", [])
         for study in studies:
             protocol = study.get("protocolSection", {})
             id_module = protocol.get("identificationModule", {})
@@ -129,12 +139,18 @@ async def fetch_clinicaltrials(query: str, max_results: int = 50) -> List[Dict]:
             status_module = protocol.get("statusModule", {})
             nct_id = id_module.get("nctId", "")
             title = id_module.get("officialTitle") or id_module.get("briefTitle", "")
+            conditions = protocol.get("conditionsModule", {}).get("conditions", [])
+            sponsors = protocol.get("sponsorCollaboratorsModule", {})
+            lead = sponsors.get("leadSponsor", {}).get("name", "") if sponsors else ""
             papers.append({
                 "source": "clinicaltrials", "external_id": nct_id, "title": title,
-                "authors": [], "abstract": desc_module.get("briefSummary", ""),
+                "authors": [lead] if lead else [],
+                "abstract": desc_module.get("briefSummary", ""),
                 "journal": "ClinicalTrials.gov",
                 "publication_date": status_module.get("studyFirstPostDateStruct", {}).get("date", ""),
                 "doi": "", "url": f"https://clinicaltrials.gov/study/{nct_id}",
-                "keywords": protocol.get("conditionsModule", {}).get("conditions", [])
+                "keywords": conditions
             })
+    except (asyncio.TimeoutError, json_lib.JSONDecodeError, Exception) as e:
+        logger.error(f"ClinicalTrials fetch error: {e}")
     return papers
