@@ -12,6 +12,7 @@ const ChatPage = () => {
   const [messages, setMessages] = useState([]);
   const [loading, setLoading] = useState(false);
   const [streamingContent, setStreamingContent] = useState('');
+  const [agentStatus, setAgentStatus] = useState('');
   const [currentSessionId, setCurrentSessionId] = useState(null);
   const [chatSessions, setChatSessions] = useState([]);
   const messagesEndRef = useRef(null);
@@ -61,6 +62,7 @@ const ChatPage = () => {
     setMessages(prev => [...prev, { role: 'user', content: userMsg }]);
     setLoading(true);
     setStreamingContent('');
+    setAgentStatus('');
 
     try {
       const response = await fetch(`${API}/chat/stream`, {
@@ -81,9 +83,12 @@ const ChatPage = () => {
           if (line.startsWith('data: ')) {
             try {
               const data = JSON.parse(line.slice(6));
-              if (data.type === 'content') { accumulated += data.data; setStreamingContent(accumulated); }
+              if (data.type === 'content') { accumulated += data.data; setStreamingContent(accumulated); setAgentStatus(''); }
               else if (data.type === 'citations') citations = data.data;
               else if (data.type === 'agents') agentsUsed = data.data;
+              else if (data.type === 'status') setAgentStatus(data.data);
+              else if (data.type === 'agent_start') setAgentStatus(`${data.data.name} analyzing...`);
+              else if (data.type === 'agent_done') setAgentStatus(`${data.data.name} complete`);
               else if (data.type === 'done') { modelUsed = data.model_used; agentsUsed = data.agents_used || agentsUsed; }
             } catch (e) {}
           }
@@ -91,6 +96,7 @@ const ChatPage = () => {
       }
 
       setStreamingContent('');
+      setAgentStatus('');
       setMessages(prev => [...prev, { role: 'assistant', content: accumulated, citations, model_used: modelUsed, agents_used: agentsUsed }]);
       loadChatSessions();
     } catch (error) {
@@ -161,7 +167,18 @@ const ChatPage = () => {
                 </div>
               )}
               {loading && !streamingContent && (
-                <div className="mr-12 animate-fadeIn"><div className="p-3 rounded-lg message-assistant"><div className="loading-dots"><span></span><span></span><span></span></div></div></div>
+                <div className="mr-12 animate-fadeIn">
+                  <div className="p-3 rounded-lg message-assistant">
+                    {agentStatus ? (
+                      <div className="flex items-center gap-2">
+                        <Loader2 className="w-3 h-3 animate-spin text-primary" />
+                        <span className="text-[10px] text-muted-foreground">{agentStatus}</span>
+                      </div>
+                    ) : (
+                      <div className="loading-dots"><span></span><span></span><span></span></div>
+                    )}
+                  </div>
+                </div>
               )}
               <div ref={messagesEndRef} />
             </div>

@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="7" skipped="0" tests="15" time="330.924" timestamp="2026-03-09T10:51:59.653331+00:00" hostname="agent-env-8a78bb53-aad4-41f7-b778-f44230af30d2"><testcase classname="backend.tests.test_iteration8_features.TestChatModels" name="test_get_available_models" time="60.201"><failure message="assert 502 == 200&#10; +  where 502 = &lt;Response [502]&gt;.status_code">backend/tests/test_iteration8_features.py:33: in test_get_available_models
+    assert response.status_code == 200
+E   assert 502 == 200
+E    +  where 502 = &lt;Response [502]&gt;.status_code</failure></testcase><testcase classname="backend.tests.test_iteration8_features.TestPDFParsing" name="test_pdf_parse_with_doi" time="60.061"><failure message="requests.exceptions.ReadTimeout: HTTPSConnectionPool(host='medresearch-copilot.preview.emergentagent.com', port=443): Read timed out. (read timeout=60)">/root/.venv/lib/python3.11/site-packages/urllib3/connectionpool.py:534: in _make_request
+    response = conn.getresponse()
+               ^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/urllib3/connection.py:571: in getresponse
+    httplib_response = super().getresponse()
+                       ^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/http/client.py:1395: in getresponse
+    response.begin()
+/usr/local/lib/python3.11/http/client.py:325: in begin
+    version, status, reason = self._read_status()
+                              ^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/http/client.py:286: in _read_status
+    line = str(self.fp.readline(_MAXLINE + 1), "iso-8859-1")
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/socket.py:718: in readinto
+    return self._sock.recv_into(b)
+           ^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/ssl.py:1314: in recv_into
+    return self.read(nbytes, buffer)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/ssl.py:1166: in read
+    return self._sslobj.read(len, buffer)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   TimeoutError: The read operation timed out
+
+The above exception was the direct cause of the following exception:
+/root/.venv/lib/python3.11/site-packages/requests/adapters.py:644: in send
+    resp = conn.urlopen(
+/root/.venv/lib/python3.11/site-packages/urllib3/connectionpool.py:841: in urlopen
+    retries = retries.increment(
+/root/.venv/lib/python3.11/site-packages/urllib3/util/retry.py:490: in increment
+    raise reraise(type(error), error, _stacktrace)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/urllib3/util/util.py:39: in reraise
+    raise value
+/root/.venv/lib/python3.11/site-packages/urllib3/connectionpool.py:787: in urlopen
+    response = self._make_request(
+/root/.venv/lib/python3.11/site-packages/urllib3/connectionpool.py:536: in _make_request
+    self._raise_timeout(err=e, url=url, timeout_value=read_timeout)
+/root/.venv/lib/python3.11/site-packages/urllib3/connectionpool.py:367: in _raise_timeout
+    raise ReadTimeoutError(
+E   urllib3.exceptions.ReadTimeoutError: HTTPSConnectionPool(host='medresearch-copilot.preview.emergentagent.com', port=443): Read timed out. (read timeout=60)
+
+During handling of the above exception, another exception occurred:
+backend/tests/test_iteration8_features.py:55: in test_pdf_parse_with_doi
+    response = api_client.post(f"{BASE_URL}/api/pdf/parse", json={
+/root/.venv/lib/python3.11/site-packages/requests/sessions.py:637: in post
+    return self.request("POST", url, data=data, json=json, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/sessions.py:589: in request
+    resp = self.send(prep, **send_kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/sessions.py:703: in send
+    r = adapter.send(request, **kwargs)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/adapters.py:690: in send
+    raise ReadTimeout(e, request=request)
+E   requests.exceptions.ReadTimeout: HTTPSConnectionPool(host='medresearch-copilot.preview.emergentagent.com', port=443): Read timed out. (read timeout=60)</failure></testcase><testcase classname="backend.tests.test_iteration8_features.TestPDFParsing" name="test_pdf_parse_extracts_sections" time="11.184" /><testcase classname="backend.tests.test_iteration8_features.TestComprehensivePipeline" name="test_pipeline_status_structure" time="0.049"><failure message="AssertionError: Missing pubmed in pipeline results&#10;assert 'pubmed' in {}">backend/tests/test_iteration8_features.py:117: in test_pipeline_status_structure
+    assert source in results, f"Missing {source} in pipeline results"
+E   AssertionError: Missing pubmed in pipeline results
+E   assert 'pubmed' in {}</failure></testcase><testcase classname="backend.tests.test_iteration8_features.TestComprehensivePipeline" name="test_pipeline_comprehensive_started_with_70_queries" time="0.050"><failure message="AssertionError: Expected at least 70 queries, got 0&#10;assert 0 &gt;= 70">backend/tests/test_iteration8_features.py:132: in test_pipeline_comprehensive_started_with_70_queries
+    assert total_queries &gt;= 70, f"Expected at least 70 queries, got {total_queries}"
+E   AssertionError: Expected at least 70 queries, got 0
+E   assert 0 &gt;= 70</failure></testcase><testcase classname="backend.tests.test_iteration8_features.TestComprehensivePipeline" name="test_pipeline_fetching_from_all_sources" time="0.046"><failure message="AssertionError: No papers found across any source&#10;assert 0 &gt; 0">backend/tests/test_iteration8_features.py:144: in test_pipeline_fetching_from_all_sources
+    assert total_found &gt; 0, "No papers found across any source"
+E   AssertionError: No papers found across any source
+E   assert 0 &gt; 0</failure></testcase><testcase classname="backend.tests.test_iteration8_features.TestPapersMultiSource" name="test_papers_have_multiple_sources" time="0.110" /><testcase classname="backend.tests.test_iteration8_features.TestPapersMultiSource" name="test_papers_filter_by_clinicaltrials" time="0.066" /><testcase classname="backend.tests.test_iteration8_features.TestChatStreaming" name="test_chat_stream_returns_sse" time="0.298" /><testcase classname="backend.tests.test_iteration8_features.TestChatStreaming" name="test_chat_stream_has_agent_events" time="60.143"><failure message="AssertionError: Missing 'agent_start' events&#10;assert 'agent_start' in {'status'}">backend/tests/test_iteration8_features.py:256: in test_chat_stream_has_agent_events
+    assert "agent_start" in event_types_seen, "Missing 'agent_start' events"
+E   AssertionError: Missing 'agent_start' events
+E   assert 'agent_start' in {'status'}</failure></testcase><testcase classname="backend.tests.test_iteration8_features.TestIndividualSourceIngestion" name="test_ingest_source[pubmed-diabetes treatment]" time="60.062"><failure message="requests.exceptions.ReadTimeout: HTTPSConnectionPool(host='medresearch-copilot.preview.emergentagent.com', port=443): Read timed out. (read timeout=60)">/root/.venv/lib/python3.11/site-packages/urllib3/connectionpool.py:534: in _make_request
+    response = conn.getresponse()
+               ^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/urllib3/connection.py:571: in getresponse
+    httplib_response = super().getresponse()
+                       ^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/http/client.py:1395: in getresponse
+    response.begin()
+/usr/local/lib/python3.11/http/client.py:325: in begin
+    version, status, reason = self._read_status()
+                              ^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/http/client.py:286: in _read_status
+    line = str(self.fp.readline(_MAXLINE + 1), "iso-8859-1")
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/socket.py:718: in readinto
+    return self._sock.recv_into(b)
+           ^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/ssl.py:1314: in recv_into
+    return self.read(nbytes, buffer)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/ssl.py:1166: in read
+    return self._sslobj.read(len, buffer)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   TimeoutError: The read operation timed out
+
+The above exception was the direct cause of the following exception:
+/root/.venv/lib/python3.11/site-packages/requests/adapters.py:644: in send
+    resp = conn.urlopen(
+/root/.venv/lib/python3.11/site-packages/urllib3/connectionpool.py:841: in urlopen
+    retries = retries.increment(
+/root/.venv/lib/python3.11/site-packages/urllib3/util/retry.py:490: in increment
+    raise reraise(type(error), error, _stacktrace)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/urllib3/util/util.py:39: in reraise
+    raise value
+/root/.venv/lib/python3.11/site-packages/urllib3/connectionpool.py:787: in urlopen
+    response = self._make_request(
+/root/.venv/lib/python3.11/site-packages/urllib3/connectionpool.py:536: in _make_request
+    self._raise_timeout(err=e, url=url, timeout_value=read_timeout)
+/root/.venv/lib/python3.11/site-packages/urllib3/connectionpool.py:367: in _raise_timeout
+    raise ReadTimeoutError(
+E   urllib3.exceptions.ReadTimeoutError: HTTPSConnectionPool(host='medresearch-copilot.preview.emergentagent.com', port=443): Read timed out. (read timeout=60)
+
+During handling of the above exception, another exception occurred:
+backend/tests/test_iteration8_features.py:278: in test_ingest_source
+    response = api_client.post(f"{BASE_URL}/api/papers/ingest", json={
+/root/.venv/lib/python3.11/site-packages/requests/sessions.py:637: in post
+    return self.request("POST", url, data=data, json=json, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/sessions.py:589: in request
+    resp = self.send(prep, **send_kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/sessions.py:703: in send
+    r = adapter.send(request, **kwargs)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/adapters.py:690: in send
+    raise ReadTimeout(e, request=request)
+E   requests.exceptions.ReadTimeout: HTTPSConnectionPool(host='medresearch-copilot.preview.emergentagent.com', port=443): Read timed out. (read timeout=60)</failure></testcase><testcase classname="backend.tests.test_iteration8_features.TestIndividualSourceIngestion" name="test_ingest_source[pmc-gene therapy]" time="17.365" /><testcase classname="backend.tests.test_iteration8_features.TestIndividualSourceIngestion" name="test_ingest_source[biorxiv-coronavirus]" time="29.604" /><testcase classname="backend.tests.test_iteration8_features.TestIndividualSourceIngestion" name="test_ingest_source[medrxiv-COVID-19]" time="30.634" /><testcase classname="backend.tests.test_iteration8_features.TestIndividualSourceIngestion" name="test_ingest_source[clinicaltrials-cancer immunotherapy]" time="0.452" /></testsuite></testsuites>

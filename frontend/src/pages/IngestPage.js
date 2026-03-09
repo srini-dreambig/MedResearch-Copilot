@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Progress } from '@/components/ui/progress';
-import { Loader2, Database, Download } from 'lucide-react';
+import { Loader2, Database, Download, Zap, CheckCircle2, AlertCircle } from 'lucide-react';
 
 const IngestPage = () => {
   const { API, loadGraphStats } = useDashboard();
@@ -13,8 +13,8 @@ const IngestPage = () => {
   const [ingestSource, setIngestSource] = useState('pubmed');
   const [ingestLoading, setIngestLoading] = useState(false);
   const [ingestResult, setIngestResult] = useState(null);
-  const [ingestAllLoading, setIngestAllLoading] = useState(false);
-  const [ingestAllResult, setIngestAllResult] = useState(null);
+  const [pipelineLoading, setPipelineLoading] = useState(false);
+  const [pipelineResult, setPipelineResult] = useState(null);
   const [pipelineStatus, setPipelineStatus] = useState(null);
 
   const pollPipelineStatus = useCallback(async () => {
@@ -25,24 +25,24 @@ const IngestPage = () => {
       if (status.running) {
         setTimeout(pollPipelineStatus, 3000);
       } else {
-        setIngestAllLoading(false);
-        setIngestAllResult({
+        setPipelineLoading(false);
+        setPipelineResult({
           message: status.error || `Pipeline complete: ${status.total_ingested} papers ingested`,
           results: status.results, total_ingested: status.total_ingested, total_found: status.total_found
         });
         loadGraphStats();
       }
-    } catch (error) { setIngestAllLoading(false); }
+    } catch (error) { setPipelineLoading(false); }
   }, [API, loadGraphStats]);
 
-  const ingestAllSources = async () => {
-    setIngestAllLoading(true); setIngestAllResult(null);
+  const startPipeline = async (endpoint) => {
+    setPipelineLoading(true); setPipelineResult(null);
     try {
-      await axios.post(`${API}/pipeline/ingest-all`, {});
+      await axios.post(`${API}/${endpoint}`, {});
       pollPipelineStatus();
     } catch (error) {
-      setIngestAllResult({ message: 'Failed to start pipeline' });
-      setIngestAllLoading(false);
+      setPipelineResult({ message: 'Failed to start pipeline' });
+      setPipelineLoading(false);
     }
   };
 
@@ -57,39 +57,109 @@ const IngestPage = () => {
     finally { setIngestLoading(false); }
   };
 
+  const progressPercent = pipelineStatus?.running
+    ? (pipelineStatus.progress / Math.max(pipelineStatus.total_queries, 1)) * 100
+    : 0;
+
   return (
     <div className="h-full px-4 py-3 overflow-y-auto" data-testid="ingest-tab">
-      <div>
-        <div className="p-4 rounded-lg border-2 border-primary/30 bg-primary/5 mb-4">
+      <div className="space-y-4">
+        {/* Comprehensive One-Time Ingestion */}
+        <div className="p-4 rounded-lg border-2 border-amber-500/30 bg-amber-500/5" data-testid="comprehensive-ingest-section">
           <h3 className="text-[11px] font-semibold mb-1 flex items-center gap-2">
-            <Database className="w-4 h-4 text-primary" />Ingest All Sources (5-Layer Pipeline)
+            <Zap className="w-4 h-4 text-amber-500" />Comprehensive Data Ingestion (One-Time)
           </h3>
-          <p className="text-[9px] text-muted-foreground mb-3">Fetch from PubMed, PMC, bioRxiv, medRxiv, and ClinicalTrials.gov with NLP processing.</p>
-          <Button className="w-full h-9 text-[11px]" onClick={ingestAllSources} disabled={ingestAllLoading} data-testid="ingest-all-btn">
-            {ingestAllLoading ? <><Loader2 className="w-3.5 h-3.5 animate-spin mr-1" />Running Full Pipeline...</> : <><Database className="w-3.5 h-3.5 mr-1" />Run Full Ingestion Pipeline</>}
+          <p className="text-[9px] text-muted-foreground mb-3">
+            Full medical knowledge base: 70+ queries across oncology, neurology, cardiology, infectious disease, genomics, and more.
+            Fetches from all 5 sources (PubMed, PMC, bioRxiv, medRxiv, ClinicalTrials.gov). ~10,000+ papers.
+          </p>
+          <Button
+            className="w-full h-9 text-[11px] bg-amber-600 hover:bg-amber-700"
+            onClick={() => startPipeline('pipeline/ingest-comprehensive')}
+            disabled={pipelineLoading}
+            data-testid="comprehensive-ingest-btn"
+          >
+            {pipelineLoading ? (
+              <><Loader2 className="w-3.5 h-3.5 animate-spin mr-1" />Running Comprehensive Pipeline...</>
+            ) : (
+              <><Zap className="w-3.5 h-3.5 mr-1" />Run Comprehensive Ingestion</>
+            )}
           </Button>
-          {pipelineStatus?.running && (
-            <div className="mt-3 p-3 rounded bg-card border border-primary/30">
-              <div className="flex items-center gap-2 mb-2"><Loader2 className="w-3 h-3 animate-spin text-primary" /><span className="text-[10px] font-medium">Processing: {pipelineStatus.current_query}</span></div>
-              <Progress value={(pipelineStatus.progress / Math.max(pipelineStatus.total_queries, 1)) * 100} className="h-1.5 mb-2" />
-              <div className="text-[9px] text-muted-foreground">
-                {pipelineStatus.progress}/{pipelineStatus.total_queries} queries | Ingested: {Object.values(pipelineStatus.results || {}).reduce((s, r) => s + (r.ingested || 0), 0)} papers
-              </div>
-            </div>
-          )}
-          {ingestAllResult && !pipelineStatus?.running && (
-            <div className="mt-3 p-2 rounded bg-card border border-border">
-              <div className="text-[10px] font-medium text-primary mb-1">{ingestAllResult.message}</div>
-              <div className="grid grid-cols-5 gap-1 text-[9px]">
-                {Object.entries(ingestAllResult.results || {}).map(([source, data]) => (
-                  <div key={source} className="text-center p-1 bg-muted/30 rounded"><div className="font-medium capitalize">{source}</div><div className="text-muted-foreground">{data.ingested}/{data.found}</div></div>
-                ))}
-              </div>
-            </div>
-          )}
         </div>
-        <div className="text-[9px] text-muted-foreground text-center mb-3">-- or ingest by query --</div>
-        <div className="space-y-2">
+
+        {/* Standard Pipeline */}
+        <div className="p-4 rounded-lg border-2 border-primary/30 bg-primary/5" data-testid="standard-ingest-section">
+          <h3 className="text-[11px] font-semibold mb-1 flex items-center gap-2">
+            <Database className="w-4 h-4 text-primary" />Quick Pipeline (7 Core Topics)
+          </h3>
+          <p className="text-[9px] text-muted-foreground mb-3">Fetch from all 5 sources with core medical queries.</p>
+          <Button
+            className="w-full h-9 text-[11px]"
+            onClick={() => startPipeline('pipeline/ingest-all')}
+            disabled={pipelineLoading}
+            data-testid="ingest-all-btn"
+          >
+            {pipelineLoading ? (
+              <><Loader2 className="w-3.5 h-3.5 animate-spin mr-1" />Running Pipeline...</>
+            ) : (
+              <><Database className="w-3.5 h-3.5 mr-1" />Run Quick Pipeline</>
+            )}
+          </Button>
+        </div>
+
+        {/* Pipeline Status */}
+        {pipelineStatus?.running && (
+          <div className="p-3 rounded-lg bg-card border border-primary/30" data-testid="pipeline-status">
+            <div className="flex items-center gap-2 mb-2">
+              <Loader2 className="w-3 h-3 animate-spin text-primary" />
+              <span className="text-[10px] font-medium">Processing: {pipelineStatus.current_query}</span>
+            </div>
+            <Progress value={progressPercent} className="h-1.5 mb-2" />
+            <div className="text-[9px] text-muted-foreground flex justify-between">
+              <span>{pipelineStatus.progress}/{pipelineStatus.total_queries} queries</span>
+              <span>
+                Ingested: {Object.values(pipelineStatus.results || {}).reduce((s, r) => s + (r.ingested || 0), 0)} papers
+              </span>
+            </div>
+            {/* Per-source breakdown */}
+            <div className="grid grid-cols-5 gap-1 mt-2 text-[8px]">
+              {Object.entries(pipelineStatus.results || {}).map(([source, data]) => (
+                <div key={source} className="text-center p-1 bg-muted/30 rounded">
+                  <div className="font-medium capitalize">{source}</div>
+                  <div className="text-muted-foreground">{data.ingested}/{data.found}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Pipeline Result */}
+        {pipelineResult && !pipelineStatus?.running && (
+          <div className="p-3 rounded-lg bg-card border border-border" data-testid="pipeline-result">
+            <div className="flex items-center gap-2 mb-2">
+              {pipelineResult.total_ingested > 0 ? (
+                <CheckCircle2 className="w-4 h-4 text-green-500" />
+              ) : (
+                <AlertCircle className="w-4 h-4 text-amber-500" />
+              )}
+              <span className="text-[10px] font-medium text-primary">{pipelineResult.message}</span>
+            </div>
+            <div className="grid grid-cols-5 gap-1 text-[9px]">
+              {Object.entries(pipelineResult.results || {}).map(([source, data]) => (
+                <div key={source} className="text-center p-1 bg-muted/30 rounded">
+                  <div className="font-medium capitalize">{source}</div>
+                  <div className="text-muted-foreground">{data.ingested}/{data.found}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Divider */}
+        <div className="text-[9px] text-muted-foreground text-center">-- or ingest by query --</div>
+
+        {/* Single Source Ingestion */}
+        <div className="space-y-2" data-testid="single-ingest-section">
           <div>
             <label className="text-[9px] font-medium mb-1 block">Data Source</label>
             <Select value={ingestSource} onValueChange={setIngestSource}>
@@ -112,15 +182,22 @@ const IngestPage = () => {
             {ingestLoading ? <><Loader2 className="w-3.5 h-3.5 animate-spin mr-1" />Ingesting...</> : <><Download className="w-3.5 h-3.5 mr-1" />Ingest Papers</>}
           </Button>
           {ingestResult && (
-            <div className={`p-2 rounded-lg text-[10px] ${ingestResult.error ? 'bg-destructive/10 border border-destructive/30 text-destructive' : 'bg-primary/10 border border-primary/30'}`}>
-              {ingestResult.error || <><span className="font-medium text-primary">{ingestResult.message}</span><br />Found {ingestResult.total_found}, ingested {ingestResult.ingested} new</>}
+            <div className={`p-2 rounded-lg text-[10px] ${ingestResult.error ? 'bg-destructive/10 border border-destructive/30 text-destructive' : 'bg-primary/10 border border-primary/30'}`} data-testid="ingest-result">
+              {ingestResult.error || (
+                <>
+                  <span className="font-medium text-primary">{ingestResult.message}</span><br />
+                  Found {ingestResult.total_found}, ingested {ingestResult.ingested} new, embedded {ingestResult.embedded} to ChromaDB
+                </>
+              )}
             </div>
           )}
         </div>
-        <div className="mt-4">
+
+        {/* Quick Suggestions */}
+        <div>
           <h3 className="text-[10px] font-semibold mb-2">Quick Suggestions</h3>
-          <div className="flex flex-wrap gap-1">
-            {['cancer immunotherapy', 'CRISPR gene editing', 'COVID-19 treatment', 'Alzheimer disease', 'diabetes insulin'].map((q, i) => (
+          <div className="flex flex-wrap gap-1" data-testid="quick-suggestions">
+            {['cancer immunotherapy', 'CRISPR gene editing', 'COVID-19 treatment', 'Alzheimer disease', 'diabetes insulin', 'BRCA breast cancer', 'CAR-T therapy'].map((q, i) => (
               <button key={i} onClick={() => setIngestQuery(q)} className="px-2 py-1 text-[9px] bg-muted rounded hover:bg-muted/80 transition-colors">{q}</button>
             ))}
           </div>

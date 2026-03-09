@@ -15,30 +15,39 @@ AVAILABLE_MODELS = {
     "gemini": ["gemini-3-flash-preview", "gemini-3-pro-preview"]
 }
 
+# Each agent uses a different model for diverse reasoning perspectives
+AGENT_MODEL_MAP = {
+    "literature_review": ("openai", "gpt-5.2"),
+    "evidence_synthesis": ("anthropic", "claude-sonnet-4-5-20250929"),
+    "drug_discovery": ("gemini", "gemini-3-flash-preview"),
+    "clinical_insights": ("openai", "gpt-5.2"),
+}
+ORCHESTRATOR_MODEL = ("anthropic", "claude-sonnet-4-5-20250929")
+
 AGENT_DEFINITIONS = {
     "literature_review": {
-        "name": "Literature Review Agent",
+        "name": "Literature Review Agent (GPT-5.2)",
         "system": """You are a Literature Review Agent specialized in synthesizing medical research.
 Your role: Analyze provided research papers and create comprehensive literature summaries.
 Focus on: Study design, sample sizes, key findings, limitations, and conclusions.
 Always cite papers using [1], [2] format. Be precise and evidence-based."""
     },
     "evidence_synthesis": {
-        "name": "Evidence Synthesis Agent",
+        "name": "Evidence Synthesis Agent (Claude Sonnet 4.5)",
         "system": """You are an Evidence Synthesis Agent that evaluates strength of evidence.
 Your role: Compare findings across multiple studies, identify consensus and contradictions.
 Rate evidence strength: Strong (multiple RCTs), Moderate (observational), Weak (case reports).
 Highlight areas of agreement and disagreement between studies."""
     },
     "drug_discovery": {
-        "name": "Drug Discovery & Mechanism Agent",
+        "name": "Drug Discovery Agent (Gemini 3 Flash)",
         "system": """You are a Drug Discovery Agent specialized in pharmacology and molecular mechanisms.
 Your role: Explain drug mechanisms of action, drug-target interactions, and pharmacological pathways.
 Connect molecular findings to clinical outcomes. Identify potential drug repurposing opportunities.
 Reference specific molecular targets, pathways, and biomarkers."""
     },
     "clinical_insights": {
-        "name": "Clinical Insights Agent",
+        "name": "Clinical Insights Agent (GPT-5.2)",
         "system": """You are a Clinical Insights Agent focused on translational medicine.
 Your role: Translate research findings into clinical implications.
 Discuss: Treatment protocols, patient stratification, biomarker-guided therapy, clinical trial design.
@@ -132,7 +141,7 @@ async def _build_context(query: str) -> tuple:
 
 
 async def run_multi_agent_reasoning(query: str, session_id: str, provider: str, model: str) -> Dict:
-    """Run multi-agent reasoning system over research corpus."""
+    """Run multi-agent reasoning system with mixed models over research corpus."""
     api_key = os.environ.get("EMERGENT_LLM_KEY")
     if not api_key:
         raise ValueError("LLM API key not configured")
@@ -142,8 +151,10 @@ async def run_multi_agent_reasoning(query: str, session_id: str, provider: str, 
     selected_agents = _select_agents(query)
 
     agent_responses = {}
-    for agent_key in selected_agents:
+
+    async def _run_agent(agent_key: str):
         agent_def = AGENT_DEFINITIONS[agent_key]
+        agent_provider, agent_model = AGENT_MODEL_MAP.get(agent_key, (provider, model))
         system_msg = agent_def["system"]
         if context:
             system_msg += f"\n\n{context}"
@@ -151,16 +162,31 @@ async def run_multi_agent_reasoning(query: str, session_id: str, provider: str, 
             system_msg += f"\n\n{graph_context}"
 
         chat = LlmChat(api_key=api_key, session_id=f"{agent_key}_{session_id}", system_message=system_msg)
-        chat.with_model(provider, model)
+        chat.with_model(agent_provider, agent_model)
         try:
             response = await chat.send_message(UserMessage(text=query))
-            agent_responses[agent_key] = {"name": agent_def["name"], "response": response}
+            return agent_key, {"name": agent_def["name"], "response": response, "model": f"{agent_provider}/{agent_model}"}
         except Exception as e:
-            logger.error(f"Agent {agent_key} error: {e}")
-            agent_responses[agent_key] = {"name": agent_def["name"], "response": f"[Agent error: {str(e)}]"}
+            logger.error(f"Agent {agent_key} ({agent_provider}/{agent_model}) error: {e}")
+            # Fallback to user's chosen model
+            try:
+                fallback_chat = LlmChat(api_key=api_key, session_id=f"{agent_key}_fb_{session_id}", system_message=system_msg)
+                fallback_chat.with_model(provider, model)
+                response = await fallback_chat.send_message(UserMessage(text=query))
+                return agent_key, {"name": agent_def["name"], "response": response, "model": f"{provider}/{model} (fallback)"}
+            except Exception as e2:
+                logger.error(f"Agent {agent_key} fallback error: {e2}")
+                return agent_key, {"name": agent_def["name"], "response": f"[Agent error: {str(e)}]", "model": "error"}
 
-    # Orchestrator: synthesize agent responses
-    synthesis_prompt = f"""You are the Research Copilot Orchestrator. Multiple specialist agents have analyzed the query.
+    # Run agents concurrently for speed
+    tasks = [_run_agent(agent_key) for agent_key in selected_agents]
+    results = await asyncio.gather(*tasks)
+    for key, resp in results:
+        agent_responses[key] = resp
+
+    # Orchestrator: synthesize agent responses using a different model
+    orch_provider, orch_model = ORCHESTRATOR_MODEL
+    synthesis_prompt = f"""You are the Research Copilot Orchestrator. Multiple specialist agents (using different AI models for diverse perspectives) have analyzed the query.
 Synthesize their insights into a single, coherent, well-structured response.
 
 User Query: {query}
@@ -168,15 +194,15 @@ User Query: {query}
 Agent Analyses:
 """
     for key, resp in agent_responses.items():
-        synthesis_prompt += f"\n--- {resp['name']} ---\n{resp['response']}\n"
+        synthesis_prompt += f"\n--- {resp['name']} ({resp.get('model', 'unknown')}) ---\n{resp['response']}\n"
 
     synthesis_prompt += "\nProvide a unified response that:\n1. Integrates all agent perspectives\n2. Cites papers using [1], [2] format\n3. Notes evidence strength and any contradictions\n4. Gives clear clinical/research implications"
 
     orchestrator = LlmChat(
         api_key=api_key, session_id=f"orchestrator_{session_id}",
-        system_message="You are a senior medical research synthesizer. Create unified, well-cited responses from multiple specialist analyses."
+        system_message="You are a senior medical research synthesizer. Create unified, well-cited responses from multiple specialist analyses. You integrate findings from different AI models to provide the most comprehensive answer."
     )
-    orchestrator.with_model(provider, model)
+    orchestrator.with_model(orch_provider, orch_model)
 
     try:
         final_response = await orchestrator.send_message(UserMessage(text=synthesis_prompt))
@@ -184,11 +210,14 @@ Agent Analyses:
         logger.error(f"Orchestrator error: {e}")
         final_response = "\n\n".join([f"**{r['name']}:**\n{r['response']}" for r in agent_responses.values()])
 
+    agents_used = [{"key": k, "name": v["name"], "model": v.get("model", "")} for k, v in agent_responses.items()]
+    agents_used.append({"key": "orchestrator", "name": "Research Orchestrator", "model": f"{orch_provider}/{orch_model}"})
+
     return {
         "response": final_response,
         "citations": citations,
-        "agents_used": [{"key": k, "name": v["name"]} for k, v in agent_responses.items()],
-        "model_used": f"{provider}/{model}"
+        "agents_used": agents_used,
+        "model_used": f"mixed ({', '.join(set(v.get('model','') for v in agent_responses.values()))})"
     }
 
 

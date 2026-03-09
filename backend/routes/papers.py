@@ -27,6 +27,55 @@ SPECIALIZED_TOPICS = [
     "schizophrenia antipsychotic"
 ]
 
+# Comprehensive queries for one-time full data ingestion covering all major medical domains
+COMPREHENSIVE_QUERIES = [
+    # Oncology
+    "cancer immunotherapy", "CRISPR gene therapy", "tumor microenvironment",
+    "BRCA1 BRCA2 breast cancer", "non-small cell lung cancer treatment",
+    "melanoma checkpoint inhibitor", "pancreatic cancer biomarkers",
+    "CAR-T cell therapy leukemia", "prostate cancer PSMA", "colorectal cancer screening",
+    "glioblastoma treatment", "ovarian cancer PARP inhibitor",
+    # Neurology
+    "Alzheimer disease amyloid", "Parkinson disease alpha-synuclein",
+    "multiple sclerosis relapsing", "epilepsy treatment refractory",
+    "ALS motor neuron disease", "migraine CGRP antibody",
+    "traumatic brain injury", "dementia frontotemporal",
+    # Cardiology
+    "cardiovascular disease prevention", "heart failure SGLT2",
+    "atrial fibrillation anticoagulation", "myocardial infarction reperfusion",
+    "hypertension resistant treatment", "aortic stenosis TAVR",
+    "pulmonary arterial hypertension", "cardiac arrest resuscitation",
+    # Infectious Disease
+    "COVID-19 treatment long COVID", "antimicrobial resistance MRSA",
+    "HIV antiretroviral therapy", "tuberculosis drug resistant",
+    "malaria vaccine", "hepatitis C treatment DAA",
+    "influenza antiviral", "sepsis management",
+    # Metabolic & Endocrine
+    "diabetes mellitus type 2 GLP-1", "obesity pharmacotherapy",
+    "NASH nonalcoholic steatohepatitis", "thyroid cancer treatment",
+    "osteoporosis bisphosphonate", "metabolic syndrome insulin resistance",
+    # Genetics & Genomics
+    "pharmacogenomics precision medicine", "rare disease gene therapy",
+    "whole genome sequencing", "epigenetics cancer methylation",
+    "RNA therapeutics antisense", "liquid biopsy circulating tumor DNA",
+    # Respiratory
+    "COPD exacerbation management", "asthma biologics",
+    "pulmonary fibrosis antifibrotic", "lung transplant rejection",
+    # Immunology & Rheumatology
+    "rheumatoid arthritis biologic", "lupus systemic treatment",
+    "inflammatory bowel disease biologic", "psoriasis treatment biologic",
+    # Psychiatry
+    "depression treatment resistant", "schizophrenia antipsychotic",
+    "anxiety disorder treatment", "PTSD psychotherapy",
+    # Clinical Trials & Methodology
+    "randomized controlled trial methodology", "clinical trial adaptive design",
+    "biomarker validation diagnostic", "machine learning diagnosis medical imaging",
+    # Emerging & Cross-cutting
+    "microbiome gut brain axis", "stem cell regenerative medicine",
+    "nanomedicine drug delivery", "telemedicine remote monitoring",
+    "artificial intelligence radiology", "surgical robotics outcomes",
+]
+
 
 async def process_and_store_paper(paper_data: dict) -> Optional[str]:
     existing = await db.papers.find_one({"source": paper_data["source"], "external_id": paper_data["external_id"]}, {"_id": 0})
@@ -146,6 +195,20 @@ async def ingest_all_sources(background_tasks: BackgroundTasks, user: User = Dep
         "diabetes mellitus", "cardiovascular disease", "Alzheimer disease", "machine learning diagnosis"]
     background_tasks.add_task(_run_background_ingestion, queries, 20)
     return {"message": "Background ingestion started", "queries": queries, "status": "running"}
+
+
+@router.post("/pipeline/ingest-comprehensive")
+async def ingest_comprehensive(background_tasks: BackgroundTasks, user: User = Depends(get_current_user)):
+    """One-time comprehensive ingestion across ALL medical domains.
+    Uses 70+ queries x 5 sources x 50 papers per query = up to ~17,500 papers."""
+    if ingestion_status["running"]:
+        return {"message": "Ingestion already running", "status": ingestion_status}
+    background_tasks.add_task(_run_background_ingestion, COMPREHENSIVE_QUERIES, 50)
+    return {
+        "message": f"Comprehensive ingestion started ({len(COMPREHENSIVE_QUERIES)} queries x 5 sources x 50 papers)",
+        "total_queries": len(COMPREHENSIVE_QUERIES),
+        "status": "running"
+    }
 
 
 @router.get("/pipeline/status")
