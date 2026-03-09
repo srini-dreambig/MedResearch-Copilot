@@ -3,8 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import axios from 'axios';
 
-const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
-const API = `${BACKEND_URL}/api`;
+const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
 const AuthCallback = () => {
   const navigate = useNavigate();
@@ -27,18 +26,17 @@ const AuthCallback = () => {
       const sessionId = sessionIdMatch[1];
 
       try {
-        const response = await axios.post(
-          `${API}/auth/session`,
-          { session_id: sessionId },
-          { withCredentials: true }
-        );
+        const response = await axios.post(`${API}/auth/session`, { session_id: sessionId });
+        const { token, user } = response.data;
         
-        // Set user in context first, then navigate
-        setUser(response.data);
+        // Store token in localStorage for Bearer auth
+        localStorage.setItem('auth_token', token);
         
-        // Use replace:true so back button doesn't return to callback
-        // Pass user in state as immediate fallback for ProtectedRoute
-        navigate('/dashboard', { replace: true, state: { user: response.data } });
+        // Set user in context
+        setUser(user);
+        
+        // Navigate to dashboard
+        navigate('/dashboard', { replace: true, state: { user } });
       } catch (error) {
         console.error('Auth callback error:', error);
         navigate('/', { replace: true });
@@ -52,9 +50,7 @@ const AuthCallback = () => {
     <div className="min-h-screen flex items-center justify-center bg-background">
       <div className="text-center">
         <div className="loading-dots mb-3 justify-center">
-          <span></span>
-          <span></span>
-          <span></span>
+          <span></span><span></span><span></span>
         </div>
         <p className="text-xs text-muted-foreground">Signing you in...</p>
       </div>

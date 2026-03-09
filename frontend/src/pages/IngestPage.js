@@ -19,7 +19,7 @@ const IngestPage = () => {
 
   const pollPipelineStatus = useCallback(async () => {
     try {
-      const response = await axios.get(`${API}/pipeline/status`, { withCredentials: true });
+      const response = await axios.get(`${API}/pipeline/status`);
       const status = response.data;
       setPipelineStatus(status);
       if (status.running) {
@@ -38,7 +38,7 @@ const IngestPage = () => {
   const ingestAllSources = async () => {
     setIngestAllLoading(true); setIngestAllResult(null);
     try {
-      await axios.post(`${API}/pipeline/ingest-all`, {}, { withCredentials: true });
+      await axios.post(`${API}/pipeline/ingest-all`, {});
       pollPipelineStatus();
     } catch (error) {
       setIngestAllResult({ message: 'Failed to start pipeline' });
@@ -50,7 +50,7 @@ const IngestPage = () => {
     if (!ingestQuery.trim()) return;
     setIngestLoading(true); setIngestResult(null);
     try {
-      const response = await axios.post(`${API}/papers/ingest`, { query: ingestQuery, source: ingestSource, max_results: 50 }, { withCredentials: true });
+      const response = await axios.post(`${API}/papers/ingest`, { query: ingestQuery, source: ingestSource, max_results: 50 });
       setIngestResult(response.data);
       loadGraphStats();
     } catch (error) { setIngestResult({ error: 'Ingestion failed' }); }

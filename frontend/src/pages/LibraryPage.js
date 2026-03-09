@@ -18,16 +18,16 @@ const LibraryPage = () => {
   const loadPapers = async () => {
     setPapersLoading(true);
     try {
-      const response = await axios.get(`${API}/papers?limit=50`, { withCredentials: true });
+      const response = await axios.get(`${API}/papers?limit=50`);
       setPapers(response.data.papers || []);
-      const savedResp = await axios.get(`${API}/papers/saved/list`, { withCredentials: true });
+      const savedResp = await axios.get(`${API}/papers/saved/list`);
       setSavedPapers(savedResp.data.papers || []);
     } catch (error) { console.error(error); }
     finally { setPapersLoading(false); }
   };
 
   const savePaper = async (paperId) => {
-    try { await axios.post(`${API}/papers/save`, { paper_id: paperId }, { withCredentials: true }); loadPapers(); } catch (e) { console.error(e); }
+    try { await axios.post(`${API}/papers/save`, { paper_id: paperId }); loadPapers(); } catch (e) { console.error(e); }
   };
 
   const displayPapers = activeView === 'saved' ? savedPapers : papers;

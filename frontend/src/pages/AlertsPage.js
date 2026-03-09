@@ -20,8 +20,8 @@ const AlertsPage = () => {
     setAlertsLoading(true);
     try {
       const [alertsResp, unreadResp] = await Promise.all([
-        axios.get(`${API}/alerts`, { withCredentials: true }),
-        axios.get(`${API}/alerts/matches/unread`, { withCredentials: true })
+        axios.get(`${API}/alerts`),
+        axios.get(`${API}/alerts/matches/unread`)
       ]);
       setAlerts(alertsResp.data.alerts || []);
       setUnreadCount(unreadResp.data.unread_count || 0);
@@ -32,21 +32,21 @@ const AlertsPage = () => {
   const createAlert = async () => {
     if (!newAlertName.trim() || !newAlertQuery.trim()) return;
     try {
-      await axios.post(`${API}/alerts/create`, { name: newAlertName, query: newAlertQuery }, { withCredentials: true });
+      await axios.post(`${API}/alerts/create`, { name: newAlertName, query: newAlertQuery });
       setNewAlertName(''); setNewAlertQuery(''); loadAlerts();
     } catch (error) { console.error(error); }
   };
 
   const runAlert = async (alertId) => {
-    try { await axios.post(`${API}/alerts/${alertId}/run`, {}, { withCredentials: true }); loadAlerts(); } catch (e) { console.error(e); }
+    try { await axios.post(`${API}/alerts/${alertId}/run`, {}); loadAlerts(); } catch (e) { console.error(e); }
   };
 
   const toggleAlert = async (alertId) => {
-    try { await axios.post(`${API}/alerts/${alertId}/toggle`, {}, { withCredentials: true }); loadAlerts(); } catch (e) { console.error(e); }
+    try { await axios.post(`${API}/alerts/${alertId}/toggle`, {}); loadAlerts(); } catch (e) { console.error(e); }
   };
 
   const deleteAlert = async (alertId) => {
-    try { await axios.delete(`${API}/alerts/${alertId}`, { withCredentials: true }); loadAlerts(); } catch (e) { console.error(e); }
+    try { await axios.delete(`${API}/alerts/${alertId}`); loadAlerts(); } catch (e) { console.error(e); }
   };
 
   return (
@@ -67,7 +67,7 @@ const AlertsPage = () => {
           <div className="p-2 rounded-lg bg-primary/10 border border-primary/30 mb-3 flex items-center justify-between">
             <span className="text-[10px] text-primary font-medium">{unreadCount} new paper matches found!</span>
             <Button variant="ghost" size="sm" className="h-6 text-[9px]"
-              onClick={() => axios.post(`${API}/alerts/matches/mark-read`, {}, { withCredentials: true }).then(loadAlerts)}>Mark all read</Button>
+              onClick={() => axios.post(`${API}/alerts/matches/mark-read`, {}).then(loadAlerts)}>Mark all read</Button>
           </div>
         )}
         {alertsLoading ? (

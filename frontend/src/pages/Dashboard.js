@@ -166,7 +166,7 @@ const Dashboard = () => {
   // Load chat sessions
   const loadChatSessions = useCallback(async () => {
     try {
-      const response = await axios.get(`${API}/chat/sessions`, { withCredentials: true });
+      const response = await axios.get(`${API}/chat/sessions`);
       setChatSessions(response.data.sessions || []);
     } catch (error) {
       console.error('Load sessions error:', error);
@@ -176,7 +176,7 @@ const Dashboard = () => {
   // Load saved papers
   const loadSavedPapers = useCallback(async () => {
     try {
-      const response = await axios.get(`${API}/papers/saved/list`, { withCredentials: true });
+      const response = await axios.get(`${API}/papers/saved/list`);
       setSavedPapers(response.data.papers || []);
     } catch (error) {
       console.error('Load saved papers error:', error);
@@ -186,7 +186,7 @@ const Dashboard = () => {
   // Load graph stats
   const loadGraphStats = useCallback(async () => {
     try {
-      const response = await axios.get(`${API}/graph/stats`, { withCredentials: true });
+      const response = await axios.get(`${API}/graph/stats`);
       setGraphStats(response.data);
     } catch (error) {
       console.error('Load graph stats error:', error);
@@ -198,8 +198,8 @@ const Dashboard = () => {
     setTrendsLoading(true);
     try {
       const [overviewRes, emergingRes] = await Promise.all([
-        axios.get(`${API}/trends/overview`, { withCredentials: true }),
-        axios.get(`${API}/trends/emerging`, { withCredentials: true })
+        axios.get(`${API}/trends/overview`),
+        axios.get(`${API}/trends/emerging`)
       ]);
       setTrendsOverview(overviewRes.data);
       setEmergingResearch(emergingRes.data);
@@ -226,7 +226,7 @@ const Dashboard = () => {
   // Load chat history
   const loadChatHistory = async (sessionId) => {
     try {
-      const response = await axios.get(`${API}/chat/history/${sessionId}`, { withCredentials: true });
+      const response = await axios.get(`${API}/chat/history/${sessionId}`);
       setMessages(response.data.messages || []);
       setCurrentSessionId(sessionId);
     } catch (error) {
@@ -321,7 +321,7 @@ const Dashboard = () => {
           session_id: sessionId,
           model: selectedModel,
           provider: selectedProvider
-        }, { withCredentials: true });
+        });
 
         const assistantMessage = {
           role: 'assistant',
@@ -353,7 +353,7 @@ const Dashboard = () => {
       const response = await axios.post(`${API}/search/semantic`, {
         query: searchQuery,
         max_results: 20
-      }, { withCredentials: true });
+      });
       setSearchResults(response.data.papers || []);
     } catch (error) {
       console.error('Search error:', error);
@@ -366,7 +366,7 @@ const Dashboard = () => {
   const loadPapers = async () => {
     setPapersLoading(true);
     try {
-      const response = await axios.get(`${API}/papers`, { withCredentials: true });
+      const response = await axios.get(`${API}/papers`);
       setPapers(response.data.papers || []);
     } catch (error) {
       console.error('Load papers error:', error);
@@ -378,7 +378,7 @@ const Dashboard = () => {
   // Save paper
   const savePaper = async (paperId) => {
     try {
-      await axios.post(`${API}/papers/save`, { paper_id: paperId }, { withCredentials: true });
+      await axios.post(`${API}/papers/save`, { paper_id: paperId });
       loadSavedPapers();
     } catch (error) {
       console.error('Save paper error:', error);
@@ -392,7 +392,7 @@ const Dashboard = () => {
     try {
       const response = await axios.post(`${API}/graph/query`, {
         entity_name: graphEntity
-      }, { withCredentials: true });
+      });
       setGraphData(response.data);
     } catch (error) {
       console.error('Graph query error:', error);
@@ -411,9 +411,9 @@ const Dashboard = () => {
         query: ingestQuery,
         source: ingestSource,
         max_results: 50
-      }, { withCredentials: true });
+      });
       setIngestResult(response.data);
-      await axios.post(`${API}/papers/embed`, {}, { withCredentials: true });
+      await axios.post(`${API}/papers/embed`, {});
       loadPapers();
       loadGraphStats();
       loadTrendsOverview();
@@ -430,7 +430,7 @@ const Dashboard = () => {
     setIngestAllLoading(true);
     setIngestAllResult(null);
     try {
-      await axios.post(`${API}/pipeline/ingest-all`, {}, { withCredentials: true });
+      await axios.post(`${API}/pipeline/ingest-all`, {});
       // Start polling for status
       pollPipelineStatus();
     } catch (error) {
@@ -443,7 +443,7 @@ const Dashboard = () => {
   // Poll pipeline status
   const pollPipelineStatus = useCallback(async () => {
     try {
-      const response = await axios.get(`${API}/pipeline/status`, { withCredentials: true });
+      const response = await axios.get(`${API}/pipeline/status`);
       const status = response.data;
       setPipelineStatus(status);
       
@@ -470,8 +470,8 @@ const Dashboard = () => {
     setAlertsLoading(true);
     try {
       const [alertsRes, unreadRes] = await Promise.all([
-        axios.get(`${API}/alerts`, { withCredentials: true }),
-        axios.get(`${API}/alerts/matches/unread`, { withCredentials: true })
+        axios.get(`${API}/alerts`),
+        axios.get(`${API}/alerts/matches/unread`)
       ]);
       setAlerts(alertsRes.data.alerts || []);
       setUnreadCount(unreadRes.data.unread_count || 0);
@@ -491,7 +491,7 @@ const Dashboard = () => {
         query: newAlertQuery,
         sources: ['pubmed', 'pmc', 'biorxiv', 'medrxiv'],
         frequency: 'daily'
-      }, { withCredentials: true });
+      });
       setNewAlertName('');
       setNewAlertQuery('');
       loadAlerts();
@@ -503,7 +503,7 @@ const Dashboard = () => {
   // Run alert
   const runAlert = async (alertId) => {
     try {
-      const response = await axios.post(`${API}/alerts/${alertId}/run`, {}, { withCredentials: true });
+      const response = await axios.post(`${API}/alerts/${alertId}/run`, {});
       loadAlerts();
       return response.data;
     } catch (error) {
@@ -514,7 +514,7 @@ const Dashboard = () => {
   // Toggle alert
   const toggleAlert = async (alertId) => {
     try {
-      await axios.post(`${API}/alerts/${alertId}/toggle`, {}, { withCredentials: true });
+      await axios.post(`${API}/alerts/${alertId}/toggle`, {});
       loadAlerts();
     } catch (error) {
       console.error('Toggle alert error:', error);
@@ -524,7 +524,7 @@ const Dashboard = () => {
   // Delete alert
   const deleteAlert = async (alertId) => {
     try {
-      await axios.delete(`${API}/alerts/${alertId}`, { withCredentials: true });
+      await axios.delete(`${API}/alerts/${alertId}`);
       loadAlerts();
     } catch (error) {
       console.error('Delete alert error:', error);
@@ -545,7 +545,7 @@ const Dashboard = () => {
   // Delete chat session
   const deleteSession = async (sessionId) => {
     try {
-      await axios.delete(`${API}/chat/session/${sessionId}`, { withCredentials: true });
+      await axios.delete(`${API}/chat/session/${sessionId}`);
       loadChatSessions();
       if (currentSessionId === sessionId) {
         createNewSession();
@@ -1351,7 +1351,7 @@ const Dashboard = () => {
                   {unreadCount > 0 && (
                     <div className="p-2 rounded-lg bg-primary/10 border border-primary/30 mb-3 flex items-center justify-between">
                       <span className="text-[10px] text-primary font-medium">{unreadCount} new paper matches found!</span>
-                      <Button variant="ghost" size="sm" className="h-6 text-[9px]" onClick={() => axios.post(`${API}/alerts/matches/mark-read`, {}, { withCredentials: true }).then(loadAlerts)}>
+                      <Button variant="ghost" size="sm" className="h-6 text-[9px]" onClick={() => axios.post(`${API}/alerts/matches/mark-read`, {}).then(loadAlerts)}>
                         Mark all read
                       </Button>
                     </div>

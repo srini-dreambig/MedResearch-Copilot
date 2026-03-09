@@ -29,11 +29,11 @@ const GraphPage = () => {
     if (!searchEntity.trim()) return;
     setGraphLoading(true);
     try {
-      const response = await axios.post(`${API}/graph/query`, { entity_name: searchEntity }, { withCredentials: true });
+      const response = await axios.post(`${API}/graph/query`, { entity_name: searchEntity });
       setGraphData(response.data);
       // Also load evidence analysis
       try {
-        const evResp = await axios.get(`${API}/graph/evidence-analysis?entity_name=${encodeURIComponent(searchEntity)}`, { withCredentials: true });
+        const evResp = await axios.get(`${API}/graph/evidence-analysis?entity_name=${encodeURIComponent(searchEntity)}`);
         setEvidenceData(evResp.data);
       } catch (e) { setEvidenceData(null); }
     } catch (error) { console.error(error); }

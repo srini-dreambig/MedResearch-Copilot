@@ -33,7 +33,7 @@ const WorkspacePage = () => {
   const loadWorkspaces = async () => {
     setLoading(true);
     try {
-      const resp = await axios.get(`${API}/workspace/list`, { withCredentials: true });
+      const resp = await axios.get(`${API}/workspace/list`);
       setWorkspaces(resp.data.workspaces || []);
     } catch (e) { console.error(e); }
     finally { setLoading(false); }
@@ -42,34 +42,34 @@ const WorkspacePage = () => {
   const createWorkspace = async () => {
     if (!newWsName.trim()) return;
     try {
-      await axios.post(`${API}/workspace/create`, { name: newWsName, description: newWsDesc }, { withCredentials: true });
+      await axios.post(`${API}/workspace/create`, { name: newWsName, description: newWsDesc });
       setNewWsName(''); setNewWsDesc(''); loadWorkspaces();
     } catch (e) { console.error(e); }
   };
 
   const openWorkspace = async (wsId) => {
     try {
-      const resp = await axios.get(`${API}/workspace/${wsId}`, { withCredentials: true });
+      const resp = await axios.get(`${API}/workspace/${wsId}`);
       setActiveWorkspace(wsId);
       setWsDetail(resp.data);
     } catch (e) { console.error(e); }
   };
 
   const deleteWorkspace = async (wsId) => {
-    try { await axios.delete(`${API}/workspace/${wsId}`, { withCredentials: true }); setActiveWorkspace(null); setWsDetail(null); loadWorkspaces(); } catch (e) { console.error(e); }
+    try { await axios.delete(`${API}/workspace/${wsId}`); setActiveWorkspace(null); setWsDetail(null); loadWorkspaces(); } catch (e) { console.error(e); }
   };
 
   const searchPapersToAdd = async () => {
     if (!searchQuery.trim()) return;
     try {
-      const resp = await axios.post(`${API}/search/semantic`, { query: searchQuery, max_results: 10 }, { withCredentials: true });
+      const resp = await axios.post(`${API}/search/semantic`, { query: searchQuery, max_results: 10 });
       setSearchResults(resp.data.papers || []);
     } catch (e) { console.error(e); }
   };
 
   const addPaperToWorkspace = async (paperId) => {
     try {
-      await axios.post(`${API}/workspace/${activeWorkspace}/add-paper?paper_id=${paperId}`, {}, { withCredentials: true });
+      await axios.post(`${API}/workspace/${activeWorkspace}/add-paper?paper_id=${paperId}`, {});
       openWorkspace(activeWorkspace);
       setSearchResults([]);
       setSearchQuery('');
@@ -78,7 +78,7 @@ const WorkspacePage = () => {
 
   const removePaper = async (paperId) => {
     try {
-      await axios.delete(`${API}/workspace/${activeWorkspace}/remove-paper/${paperId}`, { withCredentials: true });
+      await axios.delete(`${API}/workspace/${activeWorkspace}/remove-paper/${paperId}`);
       openWorkspace(activeWorkspace);
     } catch (e) { console.error(e); }
   };
@@ -86,7 +86,7 @@ const WorkspacePage = () => {
   const inviteCollaborator = async () => {
     if (!inviteEmail.trim()) return;
     try {
-      await axios.post(`${API}/workspace/${activeWorkspace}/invite`, { workspace_id: activeWorkspace, email: inviteEmail, role: inviteRole }, { withCredentials: true });
+      await axios.post(`${API}/workspace/${activeWorkspace}/invite`, { workspace_id: activeWorkspace, email: inviteEmail, role: inviteRole });
       setInviteEmail(''); openWorkspace(activeWorkspace);
     } catch (e) { console.error(e); }
   };
@@ -94,7 +94,7 @@ const WorkspacePage = () => {
   const postComment = async () => {
     if (!commentText.trim()) return;
     try {
-      await axios.post(`${API}/workspace/comment`, { workspace_id: activeWorkspace, content: commentText }, { withCredentials: true });
+      await axios.post(`${API}/workspace/comment`, { workspace_id: activeWorkspace, content: commentText });
       setCommentText(''); openWorkspace(activeWorkspace);
     } catch (e) { console.error(e); }
   };
@@ -103,7 +103,7 @@ const WorkspacePage = () => {
     if (!annotationText.trim()) return;
     try {
       const tags = annotationTags.split(',').map(t => t.trim()).filter(Boolean);
-      await axios.post(`${API}/workspace/${activeWorkspace}/annotate`, { paper_id: paperId, content: annotationText, tags }, { withCredentials: true });
+      await axios.post(`${API}/workspace/${activeWorkspace}/annotate`, { paper_id: paperId, content: annotationText, tags });
       setAnnotationText(''); setAnnotationTags(''); setAnnotationPaper(null); openWorkspace(activeWorkspace);
     } catch (e) { console.error(e); }
   };

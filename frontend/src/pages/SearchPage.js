@@ -16,14 +16,14 @@ const SearchPage = () => {
     if (!searchQuery.trim()) return;
     setSearchLoading(true);
     try {
-      const response = await axios.post(`${API}/search/semantic`, { query: searchQuery, max_results: 20 }, { withCredentials: true });
+      const response = await axios.post(`${API}/search/semantic`, { query: searchQuery, max_results: 20 });
       setSearchResults(response.data.papers || []);
     } catch (error) { console.error(error); }
     finally { setSearchLoading(false); }
   };
 
   const savePaper = async (paperId) => {
-    try { await axios.post(`${API}/papers/save`, { paper_id: paperId }, { withCredentials: true }); } catch (e) { console.error(e); }
+    try { await axios.post(`${API}/papers/save`, { paper_id: paperId }); } catch (e) { console.error(e); }
   };
 
   return (

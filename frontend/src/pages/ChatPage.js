@@ -27,7 +27,7 @@ const ChatPage = () => {
 
   const loadChatSessions = async () => {
     try {
-      const response = await axios.get(`${API}/chat/sessions`, { withCredentials: true });
+      const response = await axios.get(`${API}/chat/sessions`);
       setChatSessions(response.data.sessions || []);
     } catch (error) { console.error(error); }
   };
@@ -40,7 +40,7 @@ const ChatPage = () => {
 
   const loadChatHistory = async (sessionId) => {
     try {
-      const response = await axios.get(`${API}/chat/history/${sessionId}`, { withCredentials: true });
+      const response = await axios.get(`${API}/chat/history/${sessionId}`);
       setMessages(response.data.messages || []);
       setCurrentSessionId(sessionId);
     } catch (error) { console.error(error); }
@@ -48,7 +48,7 @@ const ChatPage = () => {
 
   const deleteSession = async (sessionId) => {
     try {
-      await axios.delete(`${API}/chat/session/${sessionId}`, { withCredentials: true });
+      await axios.delete(`${API}/chat/session/${sessionId}`);
       loadChatSessions();
       if (currentSessionId === sessionId) createNewSession();
     } catch (error) { console.error(error); }
@@ -64,8 +64,8 @@ const ChatPage = () => {
 
     try {
       const response = await fetch(`${API}/chat/stream`, {
-        method: 'POST', credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${localStorage.getItem('auth_token')}` },
         body: JSON.stringify({ message: userMsg, session_id: currentSessionId, model: selectedModel, provider: selectedProvider })
       });
 
@@ -97,7 +97,7 @@ const ChatPage = () => {
       try {
         const response = await axios.post(`${API}/chat/message`, {
           message: userMsg, session_id: currentSessionId, model: selectedModel, provider: selectedProvider
-        }, { withCredentials: true });
+        });
         setMessages(prev => [...prev, {
           role: 'assistant', content: response.data.response, citations: response.data.citations,
           model_used: response.data.model_used, agents_used: response.data.agents_used

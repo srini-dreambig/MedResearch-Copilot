@@ -15,11 +15,11 @@ logger = logging.getLogger(__name__)
 
 app = FastAPI(title="Medical Research Copilot API", version="2.0.0")
 
-# CORS
+# CORS — token-based auth, no cookies needed
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=os.environ.get("CORS_ORIGINS", "*").split(","),
-    allow_credentials=True,
+    allow_origins=["*"],
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )

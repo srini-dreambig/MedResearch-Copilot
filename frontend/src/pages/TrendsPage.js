@@ -29,8 +29,8 @@ const TrendsPage = () => {
     setTrendsLoading(true);
     try {
       const [trendsResp, emergingResp] = await Promise.all([
-        axios.get(`${API}/trends/overview`, { withCredentials: true }),
-        axios.get(`${API}/trends/emerging`, { withCredentials: true }).catch(() => ({ data: null }))
+        axios.get(`${API}/trends/overview`),
+        axios.get(`${API}/trends/emerging`).catch(() => ({ data: null }))
       ]);
       setTrendsOverview(trendsResp.data);
       setEmergingResearch(emergingResp.data);

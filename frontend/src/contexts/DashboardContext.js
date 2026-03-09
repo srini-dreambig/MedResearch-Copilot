@@ -20,7 +20,7 @@ export const DashboardProvider = ({ children }) => {
 
   const loadGraphStats = useCallback(async () => {
     try {
-      const response = await axios.get(`${API}/graph/stats`, { withCredentials: true });
+      const response = await axios.get(`${API}/graph/stats`);
       setGraphStats(response.data);
     } catch (error) {
       console.error('Graph stats error:', error);
